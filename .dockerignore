@@ -4,7 +4,7 @@ runtime
 **/node_modules
 **/dist
 **/.astro
-site/src/content/docs/reference
+site/src/content/docs/reference/manuals
 *.key
 *.pem
 *.crt

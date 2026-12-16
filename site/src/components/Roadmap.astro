@@ -1,38 +1,38 @@
 ---
-const chapters = [
-  ['01-http','01 · HTTP 與 Reverse Proxy','v0.1.0','用 Nginx 對照 HTTP 與 TLS termination。'],
-  ['02-trust','02 · 公有憑證與信任','v0.2.0','比較自簽、私有與公有憑證；公有 CA 實作選修。'],
-  ['03-private-ca','03 · 建立兩層私有 CA','v0.3.0','親手簽發、驗證、換發與製造錯誤。'],
-  ['04-acme','04 · 自動換發','v0.4.0','step-ca + Certbot，檢查線上憑證是否更新。'],
-  ['05-mtls','05 · 設備身分與 mTLS','v0.5.0','客戶端憑證、P12 與 ATAK 類型的驗證。'],
-  ['06-operations','06 · 維運與交付','v1.0.0','故障、信任派發、到期、備份與 GCP。'],
-];
+// 學習地圖上唯一的進度元件。首頁與其他頁面不再重複放置。
+import { scenarios } from '../data/scenarios';
 ---
 <lab-roadmap class="lab-panel" style="display:block">
-  <div class="lab-kicker">Learning checkpoints</div>
-  <div class="lab-heading" aria-live="polite" data-progress>0 / 6 章完成</div>
-  <progress value="0" max="6" aria-label="學習進度"></progress>
-  <p class="lab-muted">完成驗收後自行勾選；進度存在此瀏覽器，不是測試結果。Git checkpoint 仍由你建立。</p>
-  {chapters.map(([slug,title,version,description]) => <div class="lab-roadmap-row"><input type="checkbox" id={`done-${slug}`} data-chapter={slug} aria-label={`完成 ${title}`} /><div><a href={`/${slug}/`}>{title}</a><div class="lab-muted">{version} · {description}</div></div></div>)}
+  <div class="lab-kicker">我的進度</div>
+  <div class="lab-heading" aria-live="polite" data-progress>0 / {scenarios.length} 個情境已解決</div>
+  <progress value="0" max={scenarios.length} aria-label="學習進度"></progress>
+  <p class="lab-muted">達成情境的驗收條件後自行勾選。進度只存在這個瀏覽器，真正的成果在你的 Git Repository。</p>
+  {scenarios.map((s) => (
+    <div class="lab-roadmap-row">
+      <input type="checkbox" data-chapter={s.slug} aria-label={`已解決：${s.title}`} />
+      <div><a href={`/learn/${s.slug}/`}>{s.no} · {s.title}</a><div class="lab-muted">{s.scale} · {s.problem}</div></div>
+    </div>
+  ))}
   <button type="button" data-reset>清除本機進度</button>
 </lab-roadmap>
 <script>
   class LabRoadmap extends HTMLElement {
     connectedCallback() {
-      const key='certificate-lab.progress.v1';
-      const boxes=[...this.querySelectorAll<HTMLInputElement>('input[data-chapter]')];
-      let saved: string[]=[];
-      try { const data=JSON.parse(localStorage.getItem(key)||'[]'); if(Array.isArray(data)) saved=data; } catch {}
-      boxes.forEach(box=>box.checked=saved.includes(box.dataset.chapter||''));
-      const update=()=>{
-        const selected=boxes.filter(x=>x.checked).map(x=>x.dataset.chapter);
-        this.querySelector('progress')!.value=selected.length;
-        this.querySelector('[data-progress]')!.textContent=`${selected.length} / ${boxes.length} 章完成`;
-        try{localStorage.setItem(key,JSON.stringify(selected));}catch{}
+      const key = 'certificate-lab.progress.v2';
+      const boxes = [...this.querySelectorAll<HTMLInputElement>('input[data-chapter]')];
+      let saved: string[] = [];
+      try { const data = JSON.parse(localStorage.getItem(key) || '[]'); if (Array.isArray(data)) saved = data; } catch {}
+      boxes.forEach((box) => (box.checked = saved.includes(box.dataset.chapter || '')));
+      const update = () => {
+        const selected = boxes.filter((x) => x.checked).map((x) => x.dataset.chapter);
+        this.querySelector('progress')!.value = selected.length;
+        this.querySelector('[data-progress]')!.textContent = `${selected.length} / ${boxes.length} 個情境已解決`;
+        try { localStorage.setItem(key, JSON.stringify(selected)); } catch {}
       };
-      boxes.forEach(b=>b.addEventListener('change',update));
-      this.querySelector('[data-reset]')!.addEventListener('click',()=>{boxes.forEach(b=>b.checked=false);update();}); update();
+      boxes.forEach((b) => b.addEventListener('change', update));
+      this.querySelector('[data-reset]')!.addEventListener('click', () => { boxes.forEach((b) => (b.checked = false)); update(); });
+      update();
     }
   }
-  if(!customElements.get('lab-roadmap')) customElements.define('lab-roadmap',LabRoadmap);
+  if (!customElements.get('lab-roadmap')) customElements.define('lab-roadmap', LabRoadmap);
 </script>

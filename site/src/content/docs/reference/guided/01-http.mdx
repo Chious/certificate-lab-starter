@@ -3,10 +3,14 @@ title: 01 · HTTP 與 Reverse Proxy
 description: 為什麼把 80 改成 443 不需要修改 API Server？TLS termination 到底發生在哪裡？
 ---
 import { Aside, Steps, Tabs, TabItem, Badge } from '@astrojs/starlight/components';
-import Concept from '../../components/Concept.astro';
-import Observer from '../../components/Observer.astro';
+import Concept from '../../../../components/Concept.astro';
+import Observer from '../../../../components/Observer.astro';
 
-<Badge text="v0.1.0 · HTTP Playground" variant="note" /> <Badge text="40–60 分鐘" />
+<Badge text="參考實作 · HTTP Playground" variant="note" /> <Badge text="40–60 分鐘" />
+
+<Aside type="note" title="這是選擇性的參考實作">
+本頁沿用同一套 Docker Compose 實驗環境，把一個技術主題從頭到尾走一遍。它是你在[學習專案](/learn/)卡住時的查閱資料，不是必經步驟，也不需要照它的 Git tag 命名。你在情境中自己的實作與決策，記在[我的實作紀錄](/journal/evolution/)。
+</Aside>
 
 **本章結束時，你可以：**
 
@@ -239,9 +243,9 @@ API 只是把 Nginx 傳來的 header 印出來。它從頭到尾只聽 HTTP。
 
 **對應實務：** 過去 NPM 的「Forward Hostname / Port」就是本章的 `proxy_pass http://api:3000`；「SSL」分頁就是 `tls.conf` 的兩行 `ssl_certificate`。
 
-## ⑨ Git Checkpoint · v0.1.0
+## ⑨ 自我檢查
 
-**驗收條件（全部做到再勾 Roadmap）：**
+**自我檢查：**
 
 - [ ] `curl http://127.0.0.1:8080/api/connection` 回 `"protocol":"http"`。
 - [ ] host 無法直接連 3000。
@@ -253,7 +257,6 @@ cp notes/TEMPLATE.md notes/01-http.md   # 填寫你的觀察與答案
 git add notes/01-http.md
 git diff --cached --name-only            # 確認沒有 runtime/、.env、*.pem
 git commit -m "docs(notes): chapter 01 HTTP and reverse proxy"
-git tag v0.1.0
 ```
 
-詳細原始指令見 [原始操作手冊 01](/reference/01-http-self/)。
+詳細原始指令見 [原始操作手冊 01](/reference/manuals/01-http-self/)。

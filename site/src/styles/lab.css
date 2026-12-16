@@ -59,7 +59,30 @@
 .lab-panel .lab-timeline .lab-tl-at { font-variant-numeric:tabular-nums; color:var(--sl-color-gray-3); }
 @media(max-width:600px) { .lab-panel .lab-timeline li, .lab-panel .lab-checks li { grid-template-columns:1fr; gap:.1rem; } }
 /* Mermaid 圖表 */
-.sl-markdown-content pre.mermaid { background:transparent; border:1px solid var(--sl-color-gray-5); border-radius:12px; padding:1rem; text-align:center; }
-.sl-markdown-content pre.mermaid svg { max-width:100%; height:auto; }
+.sl-markdown-content pre.mermaid { background:transparent; border:1px solid var(--sl-color-gray-5); border-radius:12px; padding:1rem; text-align:center; overflow-x:auto; }
+/* 寬圖不再被壓縮到看不清楚：保留最小寬度，超出時橫向捲動。 */
+.sl-markdown-content pre.mermaid svg { max-width:100%; min-width:min(560px,100%); height:auto; }
+@media(max-width:700px) { .sl-markdown-content pre.mermaid svg { max-width:none; min-width:560px; } }
 .lab-figcap { font-size:.82rem; color:var(--sl-color-gray-3); margin-top:-.4rem; text-align:center; }
 .lab-panel .lab-controls label.lab-range { display:block; width:100%; font-size:.88rem; } .lab-panel .lab-controls label.lab-range input { display:block; width:100%; margin-top:.3rem; }
+
+/* v0.4 — 情境式教材 */
+.lab-incident { border:1px solid #d9a441; border-left:4px solid #d9a441; border-radius:10px; padding:1rem 1.1rem; margin:1.4rem 0; background:color-mix(in srgb, #d9a441 7%, var(--sl-color-bg)); }
+.lab-incident .lab-kicker { font-size:.72rem; font-weight:700; letter-spacing:.12em; color:#b07d1a; }
+:root[data-theme='dark'] .lab-incident .lab-kicker { color:#e9bd63; }
+.lab-incident .lab-heading { font-size:1.1rem; font-weight:700; margin:.2rem 0 .6rem; }
+.lab-incident-body > :first-child { margin-top:0; }
+.lab-urlbar { display:flex; gap:.6rem; align-items:center; font-family:var(--sl-font-mono); font-size:.85rem; border:1px solid var(--sl-color-gray-5); border-radius:999px; padding:.35rem .8rem; background:var(--sl-color-bg); margin:.2rem 0 .8rem; overflow-wrap:anywhere; }
+.lab-urlbar-badge { color:#d35b49; font-weight:700; white-space:nowrap; }
+.lab-panel .lab-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.6rem; margin:.6rem 0 1rem; }
+.lab-panel .lab-stats > div { border:1px solid var(--sl-color-gray-5); border-radius:8px; padding:.6rem .8rem; display:flex; flex-direction:column; }
+.lab-panel .lab-stats strong { font-size:1.6rem; font-variant-numeric:tabular-nums; }
+.lab-panel table.lab-inventory { width:100%; display:table; margin:0; font-size:.88rem; }
+.lab-pill { font-size:.75rem; font-weight:700; padding:.1rem .5rem; border-radius:999px; border:1px solid currentColor; white-space:nowrap; }
+.lab-pill[data-state=ok] { color:var(--sl-color-accent-high); }
+.lab-pill[data-state=warn] { color:#b07d1a; }
+.lab-pill[data-state=fail] { color:#d35b49; }
+.lab-scenario-meta { display:flex; flex-wrap:wrap; gap:.4rem .9rem; font-size:.85rem; color:var(--sl-color-gray-3); margin-bottom:1rem; }
+.lab-scenario-meta strong { color:var(--sl-color-gray-2); font-weight:650; }
+/* 首頁 hero 預設留白過多，收斂後讓情境卡片進入第一屏。 */
+.hero { padding-block: clamp(1.5rem, calc(.5rem + 5vmin), 4rem) 1rem; }

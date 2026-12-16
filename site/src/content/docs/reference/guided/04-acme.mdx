@@ -3,10 +3,14 @@ title: 04 · 自動換發
 description: step-ca + Certbot 如何取代手動簽發？ACME 協定、HTTP-01 驗證與換發生命週期。
 ---
 import { Aside, Steps, Tabs, TabItem, Badge } from '@astrojs/starlight/components';
-import Concept from '../../components/Concept.astro';
-import Observer from '../../components/Observer.astro';
+import Concept from '../../../../components/Concept.astro';
+import Observer from '../../../../components/Observer.astro';
 
-<Badge text="v0.4.0 · Certificate Automation" variant="note" /> <Badge text="90–150 分鐘" />
+<Badge text="參考實作 · Certificate Automation" variant="note" /> <Badge text="90–150 分鐘" />
+
+<Aside type="note" title="這是選擇性的參考實作">
+本頁沿用同一套 Docker Compose 實驗環境，把一個技術主題從頭到尾走一遍。它是你在[學習專案](/learn/)卡住時的查閱資料，不是必經步驟，也不需要照它的 Git tag 命名。你在情境中自己的實作與決策，記在[我的實作紀錄](/journal/evolution/)。
+</Aside>
 
 **本章結束時，你可以：**
 
@@ -259,13 +263,13 @@ Certbot 成功換發，但沒有 `fetch_lineage` + reload，Nginx 仍用舊憑�
 ## ⑧ Reflection · 回頭想想
 
 1. 第三章與本章各有一套 Root。如果公司未來要從 OpenSSL 遷移到 step-ca，客戶端的 trust store 要怎麼過渡？（提示：同時信任新舊 Root 一段時間。）
-2. `step-data` volume 同時存有 Root 與 Intermediate 私鑰，這跟第三章的「Root 離線」原則衝突嗎？[原始手冊 03](/reference/03-private-acme/) 的「Root 私鑰隔離」怎麼處理？
+2. `step-data` volume 同時存有 Root 與 Intermediate 私鑰，這跟第三章的「Root 離線」原則衝突嗎？[原始手冊 03](/reference/manuals/03-private-acme/) 的「Root 私鑰隔離」怎麼處理？
 3. 本 Lab 的 step-ca 會簽任何能通過 HTTP-01 的名稱。正式環境要怎麼限制？（policy、allow list）
 4. 工廠斷網 3 天，CA 在雲端。憑證壽命應該設多長？
 
 **對應實務：** 私有雲憑證換發的討論，核心就是本章的四個角色分別放在哪裡、誰能碰到哪些私鑰、CA 停機能撐多久。
 
-## ⑨ Git Checkpoint · v0.4.0
+## ⑨ 自我檢查
 
 **驗收條件：**
 
@@ -279,5 +283,5 @@ Certbot 成功換發，但沒有 `fetch_lineage` + reload，Nginx 仍用舊憑�
 crontab -l | grep -q 'renew-private' && echo "!!! 先移除排程" || true
 cp notes/TEMPLATE.md notes/04-acme.md
 git add notes/04-acme.md && git diff --cached --name-only
-git commit -m "docs(notes): chapter 04 ACME automation" && git tag v0.4.0
+git commit -m "docs(notes): chapter 04 ACME automation"
 ```

@@ -3,10 +3,14 @@ title: 02 · 憑證與信任
 description: 為什麼 Let's Encrypt 不用另外安裝根憑證？瀏覽器到底在驗證什麼？
 ---
 import { Aside, Steps, Tabs, TabItem, Badge } from '@astrojs/starlight/components';
-import Concept from '../../components/Concept.astro';
-import Observer from '../../components/Observer.astro';
+import Concept from '../../../../components/Concept.astro';
+import Observer from '../../../../components/Observer.astro';
 
-<Badge text="v0.2.0 · Trust Explorer" variant="note" /> <Badge text="40–60 分鐘" />
+<Badge text="參考實作 · Trust Explorer" variant="note" /> <Badge text="40–60 分鐘" />
+
+<Aside type="note" title="這是選擇性的參考實作">
+本頁沿用同一套 Docker Compose 實驗環境，把一個技術主題從頭到尾走一遍。它是你在[學習專案](/learn/)卡住時的查閱資料，不是必經步驟，也不需要照它的 Git tag 命名。你在情境中自己的實作與決策，記在[我的實作紀錄](/journal/evolution/)。
+</Aside>
 
 **本章結束時，你可以：**
 
@@ -237,7 +241,7 @@ Observer 預設選「明確信任自簽 leaf」。依序嘗試：
 3. 如果 SMARTFA 要給 50 台現場平板連線，自簽、私有 CA、公有 CA 各要做什麼？哪一個最可行？
 4. 憑證寫著 `CN=web.lab.test` 但 SAN 是 `DNS:api.lab.test`，連 `web.lab.test` 會成功嗎？
 
-## ⑨ Git Checkpoint · v0.2.0
+## ⑨ 自我檢查
 
 **驗收條件：**
 
@@ -249,7 +253,7 @@ Observer 預設選「明確信任自簽 leaf」。依序嘗試：
 ```bash
 cp notes/TEMPLATE.md notes/02-trust.md
 git add notes/02-trust.md && git diff --cached --name-only
-git commit -m "docs(notes): chapter 02 certificate trust" && git tag v0.2.0
+git commit -m "docs(notes): chapter 02 certificate trust"
 ```
 
-公有 CA 的實際申請留在 [第六章](/06-operations/) 的 GCP 選修。
+公有 CA 的實際申請留在 [第六章](/reference/guided/06-operations/) 的 GCP 選修。

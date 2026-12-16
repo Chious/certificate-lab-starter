@@ -1,0 +1,110 @@
+---
+title: 01 · 讓你的第一個網站正式上線
+description: 把 Astro 部落格部署到一台 VM，解決公開存取、網域與 HTTPS。
+---
+import { Aside } from '@astrojs/starlight/components';
+import Incident from '../../../components/Incident.astro';
+
+<div class="lab-scenario-meta"><span><strong>規模</strong> 單一 VM · 公開網路</span><span><strong>研究方向</strong> DNS、Reverse Proxy、Let’s Encrypt</span></div>
+
+## 背景
+
+你完成了一個 Astro 部落格，希望其他人也能透過網路瀏覽。你手上有：
+
+- 一台 VM（例如 GCP Compute Engine），有公開 IP。
+- 一份已推送到 Git 的 Source Code。
+- 一個你自己註冊的網域，例如 `example.com`（沒有的話，先用 IP 完成任務 A）。
+
+## 任務 A：先讓網站能被存取
+
+不限使用 Docker 或直接在 VM 上執行。先完成部署，並確認**另一台電腦**能打開網站。
+
+你大概會碰到這些問題，都需要自己查：
+
+- Astro 是靜態輸出還是需要 Node server？兩者部署方式不同。
+- 雲端防火牆和 VM 自己的防火牆，各擋了什麼？
+- 網域的 A record 要指向哪裡？改完多久生效？怎麼確認它已經生效？
+
+<Incident title="使用者反映網站顯示「不安全」" url="http://blog.example.com">
+
+你需要讓使用者能安全存取網站，但**不希望修改 Astro 應用程式的主要邏輯**。
+
+</Incident>
+
+## 任務 B：讓網站提供瀏覽器信任的 HTTPS
+
+```mermaid
+flowchart LR
+  U["使用者瀏覽器"] -- "HTTPS :443" --> X{"TLS 在哪裡結束？"}
+  X --> A["你的部落格"]
+```
+<p class="lab-figcap">中間那一格要放什麼，是這個情境要你決定的事。</p>
+
+### 你需要研究什麼？
+
+- HTTPS 應該由應用程式處理，還是交給前面的 Reverse Proxy？差別在哪？
+- 瀏覽器憑什麼相信你的憑證？Let’s Encrypt 怎麼確認你真的擁有這個網域？
+- 憑證多久到期？到期後**誰**負責更換？更換後服務要不要重啟？
+- HTTP 的 :80 還需要開著嗎？為什麼很多教學仍然保留它？
+
+### 工具由你選
+
+Nginx、Caddy、Traefik、Nginx Proxy Manager 都能完成這個任務。挑一個，或比較兩個。比較時可以看：
+
+| 面向 | 要問自己的問題 |
+| --- | --- |
+| 憑證取得 | 自動申請，還是要另外裝 Certbot 之類的工具？ |
+| 設定方式 | 設定檔、Docker label、還是 Web UI？能不能放進 Git？ |
+| 可見度 | 出問題時，看得到它實際送出了哪張憑證嗎？ |
+| 遷移 | 之後要多掛幾個服務（情境 02）時，好不好擴充？ |
+
+工具是你為了解決問題而選擇的，不是教材預先指定的答案。
+
+## 用得到的片段
+
+```bash
+# 網域現在解析到哪裡？
+dig +short blog.example.com
+
+# 這個網站實際送出了哪張憑證？誰簽的？何時到期？
+openssl s_client -connect blog.example.com:443 -servername blog.example.com </dev/null 2>/dev/null \
+  | openssl x509 -noout -subject -issuer -dates -ext subjectAltName
+```
+
+```nginx
+# 如果你選了 Nginx：讓它使用指定的網站憑證
+ssl_certificate     fullchain.pem;
+ssl_certificate_key privkey.pem;
+```
+
+檔案怎麼產生、放在哪個目錄、怎麼自動更新，留給你研究。
+
+<Aside type="caution" title="驗收時不要用 curl -k">
+`-k` 會關掉所有憑證驗證，只能證明「握手做得起來」，不能證明「瀏覽器會信任」。
+</Aside>
+
+## 參考資料
+
+**站內：**[TLS termination 與 Reverse Proxy](/reference/guided/01-http/) · [客戶端如何決定信任](/reference/guided/02-trust/) · [GCP 與 Let’s Encrypt 操作手冊](/reference/manuals/05-gcp-public/)
+
+**外部：**
+
+- [Nginx：Configuring HTTPS servers](https://nginx.org/en/docs/http/configuring_https_servers.html)
+- [Let’s Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/)
+- [Let’s Encrypt：Rate Limits](https://letsencrypt.org/docs/rate-limits/)（測試時先用 staging）
+- [Caddy：Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
+- [Nginx Proxy Manager](https://nginxproxymanager.com/)
+- [Mozilla SSL Configuration Generator](https://ssl-config.mozilla.org/)
+
+## 驗收條件
+
+- [ ] 其他電腦可以透過網域存取網站。
+- [ ] 瀏覽器能正常驗證 HTTPS，且用上面的 `openssl` 指令能說明這張憑證的簽發者與到期日。
+- [ ] 能說明 Proxy 與應用程式之間是什麼協定、走哪個 port、外部能不能繞過 Proxy 直接連到應用程式。
+- [ ] 知道憑證什麼時候會自動更新，以及怎麼確認它真的更新了。
+- [ ] 在[實作紀錄](/journal/evolution/)寫下部署架構與選型理由。
+
+## 延伸思考
+
+- 如果 Let’s Encrypt 暫時連不上，你的網站會立刻壞掉嗎？會在多久之後壞掉？
+- 這台 VM 重建時，你需要保留哪些檔案？哪些可以重新產生？

@@ -1,7 +1,7 @@
 // Original Markdown remains the single source of truth for detailed commands.
 import { readFile, readdir, mkdir, writeFile, rm } from 'node:fs/promises';
 const from = new URL('../../docs/', import.meta.url);
-const to = new URL('../src/content/docs/reference/', import.meta.url);
+const to = new URL('../src/content/docs/reference/manuals/', import.meta.url);
 await rm(to, { recursive: true, force: true });
 await mkdir(to, { recursive: true });
 for (const name of (await readdir(from)).filter(x => x.endsWith('.md')).sort()) {

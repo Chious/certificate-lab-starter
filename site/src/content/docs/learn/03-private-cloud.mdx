@@ -1,0 +1,144 @@
+---
+title: 03 · 建立一家公司的私有雲
+description: 內部系統不能暴露到 Internet，員工仍需要用名稱、安全地存取。名稱、HTTPS、信任怎麼一路長出來？
+---
+import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
+import Incident from '../../../components/Incident.astro';
+
+<div class="lab-scenario-meta"><span><strong>規模</strong> 多台 VM · 內部網路</span><span><strong>研究方向</strong> Private DNS、私有 CA、信任派發、網路隔離</span></div>
+
+這是整個學習專案的主線。後面三個情境都建立在這裡的成果上。
+
+## 背景
+
+你加入一家小公司，負責內部系統。公司有以下四台主機，都在同一個內部網路，沒有公開 IP：
+
+| 主機 | IP | 服務 | 使用者 |
+| --- | --- | --- | --- |
+| vm-gw | 10.0.0.10 | （目前空著） | — |
+| vm-erp | 10.0.0.21 | ERP（Web） | 全體員工 |
+| vm-ops | 10.0.0.22 | 監控 Dashboard | IT |
+| vm-docs | 10.0.0.23 | 文件網站、內部 API | 全體員工、其他服務 |
+
+這是模擬的業務環境。你可以用 GCP VPC、家中的 VM 或一個 Docker 網路來建立它；IP、服務內容與主機數量都可以調整，服務用靜態頁或 `whoami` 類的容器代替即可，不需要真的開發 ERP。
+
+```mermaid
+flowchart LR
+  subgraph CORP["公司內部網路 10.0.0.0/24（沒有公開 IP）"]
+    E["員工電腦"]
+    GW["vm-gw"]
+    ERP["vm-erp"]
+    OPS["vm-ops"]
+    DOCS["vm-docs"]
+  end
+  E --> ERP
+  E --> OPS
+  E --> DOCS
+```
+<p class="lab-figcap">起點：員工直接用 IP 連各台主機，全部是 HTTP。vm-gw 要不要用、怎麼用，由你決定。</p>
+
+## 事件會隨著業務一個一個出現
+
+不需要一次解決全部。照順序處理，每解決一個，就在[架構演進](/journal/evolution/)留一張「現在長什麼樣子」的圖。
+
+| 事件 | 需要解決的問題 | 自主研究方向 |
+| --- | --- | --- |
+| 員工記不住 IP | 如何透過名稱存取服務？ | Private DNS |
+| 內部網站傳輸薪資與客戶資料 | 如何建立 HTTPS？ | TLS、私有或公有 CA |
+| 每個網站都跳出警告，員工開始習慣按「繼續前往」 | 如何讓員工統一信任內部服務？ | Root CA、Trust Store |
+| 內部 API 被其他服務呼叫，curl 一直失敗 | 伺服器端程式怎麼信任內部憑證？ | 系統與語言 runtime 的 Trust Store |
+| 私有雲與外網中斷 | 哪些服務仍能正常運作？ | 離線維運、內部 CA |
+
+<Incident title="員工記不住 IP，有人把 10.0.0.21 寫在便利貼上">
+
+你希望員工打 `erp.<公司網域>` 就能連到 ERP，而且之後換主機時，員工不必知道。
+
+</Incident>
+
+- 內部名稱要用什麼網域？用一個不屬於你的網域會發生什麼事？`.test`、`.internal`、自己網域的子網域（`corp.example.com`）各適合什麼情況？
+- DNS 伺服器跑在哪台？員工電腦怎麼知道要問它？它掛了會怎樣？
+- 同一個名稱，在公司內外解析到不同位址（split-horizon）是什麼意思？你需要嗎？
+
+<Incident title="ERP 開始存放薪資資料，稽核要求內部傳輸也要加密" url="http://erp.corp.example.com">
+
+主管問：「我們是內網，為什麼還需要 HTTPS？」你需要能回答，然後把它做出來。
+
+</Incident>
+
+這裡**不要直接假定私有雲一定要自己建立 CA**。至少比較兩條路：
+
+<CardGrid>
+  <Card title="公開網域 + DNS-01">
+    公司擁有公開註冊的網域，用 DNS-01 驗證向公有 CA 申請憑證，再搭配內部 DNS 解析到內網 IP。員工電腦不必額外安裝任何東西。代價：需要 DNS 供應商的 API 權限、內部主機名稱會出現在公開的 Certificate Transparency 紀錄、離線環境無法換發。
+  </Card>
+  <Card title="自己的私有 CA">
+    名稱、期限、用途都由你決定，可以完全離線運作。代價：每一台客戶端（瀏覽器、OS、Java、Python、容器映像）都要信任你的根憑證，而且根私鑰的保管變成你的責任。
+  </Card>
+</CardGrid>
+
+<Incident title="新來的同事說：每台電腦都要匯入憑證，好麻煩">
+
+你選了私有 CA 之後，第一週就收到這個抱怨。有人乾脆把每個網站自己的憑證匯入信任清單。
+
+</Incident>
+
+- 為什麼該讓客戶端信任「根憑證」，而不是每個網站各自的憑證？
+- 根 CA 和簽發用的中繼 CA 為什麼要分開？根私鑰平常放在哪裡？
+- Linux、Windows、macOS、Firefox、Docker 容器、Node / Python / Java 程式，各自的 trust store 在哪裡？哪些會互相共用？
+- 怎麼派發？手動、開機腳本、組態管理工具、還是 AD 群組原則？
+
+## 最終架構由你決定
+
+以下三種方案不需要全部實作，也可以混合。當你能說清楚**為什麼選其中一種**，才算真正理解工具的價值。
+
+<CardGrid>
+  <Card title="A. 集中管理所有服務入口">
+    所有 HTTPS 在 vm-gw 終止，內部服務維持 HTTP。思考：vm-gw 是單點故障嗎？gw 到後端那一段在內網裡真的安全嗎？
+  </Card>
+  <Card title="B. 每台主機管理自己的憑證">
+    各服務自己提供 HTTPS。思考：私鑰分散在幾台機器？每次換發要登入幾台？
+  </Card>
+  <Card title="C. 統一簽發，各主機自行換發">
+    一個共同的簽發服務，各主機自己申請與更新。思考：簽發服務掛了會怎樣？誰有權限申請哪個名稱？
+  </Card>
+</CardGrid>
+
+## 用得到的片段
+
+```bash
+# 指定 DNS 伺服器查詢內部名稱
+dig @10.0.0.10 erp.corp.example.com +short
+
+# 用指定的根憑證驗證一條憑證鏈（不碰系統 trust store）
+openssl verify -CAfile root.crt -untrusted intermediate.crt server.crt
+
+# 用指定的根憑證連線，名稱檢查照常進行
+curl --cacert root.crt https://erp.corp.example.com/
+
+# Debian / Ubuntu 把根憑證加入系統 trust store 的位置與指令
+sudo cp root.crt /usr/local/share/ca-certificates/corp-root.crt && sudo update-ca-certificates
+```
+
+<Aside type="danger" title="安全邊界">
+練習時請建立**全新的**測試根 CA，不要匯入公司真實 CA 的私鑰，也不要把測試根憑證安裝到公司配發的電腦。
+</Aside>
+
+## 參考資料
+
+**站內：**[客戶端做的四項檢查](/reference/guided/02-trust/) · [兩層私有 CA 參考實作](/reference/guided/03-private-ca/) · [OpenSSL 私有 CA 操作手冊](/reference/manuals/02-manual-ca/) · [信任派發與故障排查](/reference/guided/06-operations/)
+
+**外部：**
+
+- [Let’s Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/)（DNS-01）
+- [Smallstep Tutorials](https://smallstep.com/docs/tutorials/)
+- [Smallstep：Run step-ca in Docker](https://smallstep.com/docs/tutorials/docker-tls-certificate-authority/)
+- [crt.sh：Certificate Transparency 查詢](https://crt.sh/)
+
+## 驗收條件
+
+- [ ] 員工電腦用名稱存取每個內部服務；更換某服務的主機時，員工不需要知道。
+- [ ] 所有內部網站以 HTTPS 提供，員工瀏覽器不出現警告，而且**沒有人按過「繼續前往」**。
+- [ ] 一台全新的員工電腦，照你的文件或腳本，在 10 分鐘內信任所有內部服務。
+- [ ] 至少一個服務對服務的呼叫（例如監控探測 API）使用 HTTPS 並且完整驗證。
+- [ ] 外部網路無法連到任何內部服務，而且你能用指令證明。
+- [ ] 寫下 A / B / C（或你自己的方案）的選擇理由，以及「公開網域 + DNS-01」與私有 CA 的比較結論。

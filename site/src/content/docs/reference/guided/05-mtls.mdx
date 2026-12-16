@@ -3,10 +3,14 @@ title: 05 · mTLS 與設備身分
 description: 讓 Server 也驗證客戶端。重現 ATAK Android 匯入 P12 的概念，延伸到 SMB Edge 設備身分。
 ---
 import { Aside, Steps, Tabs, TabItem, Badge } from '@astrojs/starlight/components';
-import Concept from '../../components/Concept.astro';
-import Observer from '../../components/Observer.astro';
+import Concept from '../../../../components/Concept.astro';
+import Observer from '../../../../components/Observer.astro';
 
-<Badge text="v0.5.0 · Device Identity" variant="note" /> <Badge text="60–90 分鐘" />
+<Badge text="參考實作 · Device Identity" variant="note" /> <Badge text="60–90 分鐘" />
+
+<Aside type="note" title="這是選擇性的參考實作">
+本頁沿用同一套 Docker Compose 實驗環境，把一個技術主題從頭到尾走一遍。它是你在[學習專案](/learn/)卡住時的查閱資料，不是必經步驟，也不需要照它的 Git tag 命名。你在情境中自己的實作與決策，記在[我的實作紀錄](/journal/evolution/)。
+</Aside>
 
 **本章結束時，你可以：**
 
@@ -277,7 +281,7 @@ docker compose logs proxy --since 5m | grep -iE 'client SSL certificate|verify'
 
 **對應實務：** ATAK Server 的 client cert enrollment、SMB Edge 對中央 Server 的身分驗證，都是本章模型。差別在正式環境多了「設備註冊」與「撤銷」。
 
-## ⑨ Git Checkpoint · v0.5.0
+## ⑨ 自我檢查
 
 **驗收條件：**
 
@@ -290,7 +294,7 @@ docker compose logs proxy --since 5m | grep -iE 'client SSL certificate|verify'
 cp notes/TEMPLATE.md notes/05-mtls.md
 git add notes/05-mtls.md
 git diff --cached --name-only | grep -E '\.(p12|pfx|key|pem)$' && echo "!!! 停下來" || true
-git commit -m "docs(notes): chapter 05 mTLS device identity" && git tag v0.5.0
+git commit -m "docs(notes): chapter 05 mTLS device identity"
 ```
 
-更多負向測試見 [原始操作手冊 04](/reference/04-mtls/)。
+更多負向測試見 [原始操作手冊 04](/reference/manuals/04-mtls/)。

@@ -1,0 +1,23 @@
+---
+title: 診斷工具：Observer
+description: 選擇性的診斷工具，只能探測 Repository 內建的 Compose 實驗目標。
+---
+import { Aside } from '@astrojs/starlight/components';
+import Observer from '../../../components/Observer.astro';
+
+<Aside type="note" title="這是選擇性工具">
+Observer 綁定在 Repository 內建的 Docker Compose 實驗環境（`./lab portal` 與 `./lab http` 等指令），固定探測其中的 proxy，**不能**探測你自己的 VM 或網域。在情境中，`curl` 與 `openssl` 才是主要工具，見[診斷指令](/reference/#診斷指令)。等你在[情境 04](/learn/04-scale-out/) 真的需要盤點多台主機時，可以參考它的做法，自己寫一個適合你環境的版本。
+</Aside>
+
+此頁由獨立 Observer 容器發起測試。即使實驗 Proxy 停止，也能繼續使用此頁。它不會讀取你的瀏覽器信任庫，也不會使用設備私鑰。
+
+<Observer />
+
+## 如何解讀
+
+- HTTP / HTTPS：實際請求 `/api/connection` 的結果。
+- 線上憑證：另開診斷握手讀取伺服器提供的憑證資訊，不表示信任已通過。
+- 信任來源：只影響 Observer 的嚴格 HTTPS 請求，不修改 OS 或瀏覽器信任設定。
+- 換發紀錄：每次手動探測時，記錄觀察到的不同 leaf 指紋；不會背景監控。
+
+mTLS 實驗時，Observer 沒有客戶端憑證，遭拒是預期結果。合法設備請使用 [第五章](/reference/guided/05-mtls/) 的 curl 或匯入 P12 的獨立瀏覽器 profile 測試。實驗目標的 Web 顯示實際 request 的身份。

@@ -1,0 +1,90 @@
+---
+title: 05 · 讓工廠設備安全地上傳資料
+description: 中央系統必須確認資料來自哪一台合法設備，並能停用被淘汰或遺失的設備。
+---
+import { Aside } from '@astrojs/starlight/components';
+import Incident from '../../../components/Incident.astro';
+
+<div class="lab-scenario-meta"><span><strong>規模</strong> 中央 Server · 多台 Edge 設備</span><span><strong>承接</strong> 情境 03–04 的私有雲與簽發服務</span><span><strong>研究方向</strong> API Key、mTLS、設備註冊與撤銷</span></div>
+
+## 背景
+
+公司接了一個工廠案子：產線上有十幾台 Edge 設備（工業電腦、Raspberry Pi 或閘道器），每台收集機台資料，定時上傳到中央 Server 的 API。
+
+到目前為止，所有情境都在回答「**客戶端**怎麼確認伺服器是真的」。這個情境反過來：**伺服器**要確認每一筆資料來自哪一台設備。
+
+```mermaid
+flowchart LR
+  D1["edge-01"] --> C["中央 Server<br/>Ingest API"]
+  D2["edge-02"] --> C
+  D3["edge-03（已報廢）"] -. "還能上傳嗎？" .-> C
+  X["不明來源"] -. "？" .-> C
+```
+
+用幾個容器扮演設備就夠了；有實體設備的話，更能遇到時間不同步、離線等真實狀況。
+
+<Incident title="資料庫出現一批來自「edge-07」的資料，但工廠根本沒有 edge-07">
+
+</Incident>
+
+- 現在中央 Server 是怎麼判斷「這是哪台設備」的？那個判斷依據能被複製或偽造嗎？
+- API Key、mTLS 客戶端憑證、對資料本身簽章，三者各證明了什麼？各自的秘密放在設備的哪裡？
+- 「通過 TLS 驗證」和「有權限上傳這條產線的資料」是同一件事嗎？
+
+<Incident title="一台設備被維修廠商帶走後就沒有回來">
+
+你需要讓它**立刻**不能再上傳，但其他設備不受影響，也不需要重新設定。
+
+</Incident>
+
+- 停用一台設備有哪些做法？撤銷清單（CRL / OCSP）、短效憑證、在應用層維護允許清單，各有什麼代價？
+- 你的 Proxy 或 API 真的會檢查撤銷狀態嗎？怎麼證明？
+
+<Incident title="產線新增 10 台設備，現場人員不懂憑證">
+
+</Incident>
+
+- 設備的私鑰應該在哪裡產生？在你的電腦上產生再複製過去，和在設備上產生，差別是什麼？
+- 註冊流程怎麼設計，才能讓現場人員照著做，又不會讓任何人都能註冊設備？
+- 設備的時間不準（沒有 NTP、RTC 電池沒電）時，憑證驗證會發生什麼事？
+
+## 用得到的片段
+
+```nginx
+# 讓 Nginx 要求並驗證客戶端憑證
+ssl_client_certificate device-ca.pem;
+ssl_verify_client      on;
+# 把驗證結果與身分交給後端，由後端做授權判斷
+proxy_set_header X-Client-Verify  $ssl_client_verify;
+proxy_set_header X-Client-Subject $ssl_client_s_dn;
+```
+
+```bash
+# 以設備身分呼叫 API
+curl --cacert root.crt --cert edge-01.crt --key edge-01.key https://ingest.corp.example.com/upload
+
+# 確認一張憑證是給客戶端用的
+openssl x509 -in edge-01.crt -noout -ext extendedKeyUsage
+```
+
+<Aside type="caution">
+後端如果靠 Proxy 傳來的 header 判斷身分，就必須確定沒有人能繞過 Proxy 直接連到後端。這是情境 02 就該完成的事。
+</Aside>
+
+## 參考資料
+
+**站內：**[mTLS 與設備身分參考實作](/reference/guided/05-mtls/) · [mTLS 與 P12 操作手冊](/reference/manuals/04-mtls/) · [概念與工具：EKU、P12](/reference/#名詞速查)
+
+**外部：**
+
+- [Nginx：ngx_http_ssl_module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html)（`ssl_verify_client`、`ssl_crl`）
+- [Smallstep Tutorials](https://smallstep.com/docs/tutorials/)（搜尋 mTLS 與 device identity）
+- [Smallstep：Certificate Renewal Options](https://smallstep.com/docs/step-ca/renewal/)
+
+## 驗收條件
+
+- [ ] 沒有有效身分的請求被拒絕，而且在中央 Server 的 log 中可以看到被拒的原因。
+- [ ] 每一筆被接受的資料，都能對應到一台具體的設備。
+- [ ] 停用一台設備後，它的下一次上傳立即失敗，其他設備完全不受影響。
+- [ ] 能說明如果某台設備的私鑰被複製，攻擊者能做什麼、你會怎麼發現、怎麼止損。
+- [ ] 一份現場人員看得懂的設備註冊步驟。

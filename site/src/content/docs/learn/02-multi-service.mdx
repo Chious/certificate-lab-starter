@@ -1,0 +1,90 @@
+---
+title: 02 · 一台主機上的多個服務
+description: 部落格旁邊多了 API、文件站與管理後台。一個 IP、一個 443，怎麼統一管理入口？
+---
+import { Aside } from '@astrojs/starlight/components';
+import Incident from '../../../components/Incident.astro';
+
+<div class="lab-scenario-meta"><span><strong>規模</strong> 單一 VM · 多個應用程式</span><span><strong>承接</strong> 情境 01 的 VM 與網域</span><span><strong>研究方向</strong> Virtual Host、SNI、憑證共用、服務隔離</span></div>
+
+## 背景
+
+部落格上線後，你開始在同一台 VM 上放更多東西：
+
+| 服務 | 對象 | 預計網址 |
+| --- | --- | --- |
+| 部落格 | 所有人 | `blog.example.com` |
+| API | 前端與合作夥伴 | `api.example.com` |
+| 文件網站 | 所有人 | `docs.example.com` |
+| 管理後台 | 只有你自己 | `admin.example.com`？ |
+
+它們可能是不同語言、不同 port、有的跑在容器裡、有的不是。VM 只有一個公開 IP，而 443 只能被一個程式監聽。
+
+```mermaid
+flowchart LR
+  I["Internet"] -- ":443" --> E["單一入口"]
+  E --> B["blog"]
+  E --> A["api"]
+  E --> D["docs"]
+  E -. "只有我能用？" .-> M["admin"]
+```
+
+<Incident title="新服務上線後，打開 api.example.com 卻看到部落格">
+
+DNS 已經設好，但瀏覽器顯示的是部落格首頁，憑證也是部落格那張，名稱不符。
+
+</Incident>
+
+## 你需要研究什麼？
+
+- 一個 IP、一個 port，Proxy 怎麼知道這個請求要給哪個服務？HTTP 的 `Host` 和 TLS 的 **SNI** 分別在什麼時候用到？
+- 收到一個沒設定過的名稱時，你的 Proxy 會回哪個服務、哪張憑證？這是你想要的行為嗎？
+- 每個子網域一張憑證、一張含多個 SAN 的憑證、還是一張萬用字元（wildcard）憑證？各自的申請方式與風險是什麼？
+- 用子網域（`api.example.com`）還是路徑（`example.com/api`）切分服務？對 Cookie、CORS、憑證有什麼影響？
+- 後端服務的 port 有沒有直接暴露到外面？怎麼從**外部**證明沒有？
+
+<Incident title="你在咖啡廳發現，任何人都能打開 admin.example.com 的登入頁">
+
+雖然有密碼，但你不希望管理後台被全世界掃描。
+
+</Incident>
+
+- 限制來源 IP、加一層驗證、只走 VPN / SSH tunnel、或乾脆不要給它公開 DNS 名稱？
+- 如果不公開 DNS 名稱，它還能有瀏覽器信任的憑證嗎？（提示：查一下 Certificate Transparency，以及 `crt.sh` 上能看到你的哪些子網域。）
+
+## 用得到的片段
+
+```bash
+# 同一個 IP，用不同 SNI 問，會拿到不同憑證嗎？
+openssl s_client -connect VM_IP:443 -servername api.example.com </dev/null 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName
+openssl s_client -connect VM_IP:443 -servername unknown.example.com </dev/null 2>/dev/null | openssl x509 -noout -subject
+
+# 不改 DNS，直接測某個名稱打到哪個服務
+curl -sv --resolve api.example.com:443:VM_IP https://api.example.com/ -o /dev/null
+
+# VM 上目前有哪些 port 在聽、聽在哪個位址
+ss -tlnp
+```
+
+## 參考資料
+
+**站內：**[實驗環境架構](/reference/guided/architecture/)（API 刻意沒有 host port 的設計）· [TLS termination](/reference/guided/01-http/) · [概念與工具：名稱與 SAN](/reference/#名詞速查)
+
+**外部：**
+
+- [Nginx：How nginx processes a request](https://nginx.org/en/docs/http/request_processing.html)
+- [Nginx：Server names](https://nginx.org/en/docs/http/server_names.html)
+- [Let’s Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/)（wildcard 需要哪一種？）
+- [crt.sh：Certificate Transparency 查詢](https://crt.sh/)
+
+## 驗收條件
+
+- [ ] 每個服務都能用自己的名稱以 HTTPS 存取，憑證名稱相符。
+- [ ] 能說明未知名稱會落到哪裡，並且這是刻意的設定。
+- [ ] 從 VM 外部掃描或連線，證明後端服務的 port 沒有暴露。
+- [ ] 管理後台有你能說明理由的存取限制。
+- [ ] 新增第五個服務時，你需要改幾個地方？把步驟寫進紀錄。
+
+<Aside type="tip">
+最後一項的答案會直接影響情境 04。如果現在就覺得麻煩，記下來就好，不用急著自動化。
+</Aside>

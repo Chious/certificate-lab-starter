@@ -1,0 +1,42 @@
+---
+title: 外部學習資源
+description: 依主題整理的官方文件。研究時優先讀這些，而不是二手教學。
+---
+
+優先閱讀官方文件與規格。Smallstep 的教材特別適合這個專案：除了工具操作，也涵蓋 Docker 部署、私有 ACME、換發與正式環境的維運考量。
+
+## Reverse Proxy 與 HTTPS
+
+- [Nginx：Configuring HTTPS servers](https://nginx.org/en/docs/http/configuring_https_servers.html)
+- [Nginx：How nginx processes a request](https://nginx.org/en/docs/http/request_processing.html)
+- [Nginx：Server names](https://nginx.org/en/docs/http/server_names.html)
+- [Nginx：ngx_http_ssl_module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html)
+- [Caddy：Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
+- [Traefik Documentation](https://doc.traefik.io/traefik/)
+- [Nginx Proxy Manager](https://nginxproxymanager.com/)
+- [Mozilla SSL Configuration Generator](https://ssl-config.mozilla.org/)
+
+## 公有憑證與 ACME
+
+- [Let’s Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/)
+- [Let’s Encrypt：Rate Limits](https://letsencrypt.org/docs/rate-limits/)
+- [Let’s Encrypt：Chain of Trust](https://letsencrypt.org/certificates/)
+- [Certbot User Guide](https://eff-certbot.readthedocs.io/en/stable/using.html)
+- [RFC 8555：ACME](https://www.rfc-editor.org/rfc/rfc8555)
+- [crt.sh：Certificate Transparency 查詢](https://crt.sh/)
+
+## 私有 CA（Smallstep）
+
+- [Smallstep Tutorials](https://smallstep.com/docs/tutorials/)
+- [Run step-ca in Docker](https://smallstep.com/docs/tutorials/docker-tls-certificate-authority/)
+- [Configure ACME Clients](https://smallstep.com/docs/tutorials/acme-protocol-acme-clients/)
+- [Certificate Renewal Options](https://smallstep.com/docs/step-ca/renewal/)
+- [Production Considerations](https://smallstep.com/docs/step-ca/certificate-authority-server-production/)
+
+## 規格
+
+- [RFC 5280：X.509 憑證與 CRL](https://www.rfc-editor.org/rfc/rfc5280)（Basic Constraints、Name Constraints、EKU）
+
+## 自動化
+
+- [Ansible Documentation](https://docs.ansible.com/)

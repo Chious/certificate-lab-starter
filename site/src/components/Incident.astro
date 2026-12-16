@@ -1,0 +1,11 @@
+---
+// 情境中的「事件」：維運中突然冒出的需求或問題。url 選填，用來模擬使用者看到的網址列。
+interface Props { title: string; url?: string; badge?: string }
+const { title, url, badge = '不安全' } = Astro.props;
+---
+<div class="lab-incident" role="note">
+  <div class="lab-kicker">事件</div>
+  <div class="lab-heading">{title}</div>
+  {url && <div class="lab-urlbar"><span class="lab-urlbar-badge">⚠ {badge}</span><span>{url}</span></div>}
+  <div class="lab-incident-body"><slot /></div>
+</div>

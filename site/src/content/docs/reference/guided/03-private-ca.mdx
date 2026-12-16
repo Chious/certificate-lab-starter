@@ -3,10 +3,14 @@ title: 03 · 建立兩層私有 CA
 description: 用 OpenSSL 親手建立 Root CA 與 Intermediate CA，重現 SMARTFA 的手動簽發流程。
 ---
 import { Aside, Steps, Tabs, TabItem, Badge, FileTree } from '@astrojs/starlight/components';
-import Concept from '../../components/Concept.astro';
-import Observer from '../../components/Observer.astro';
+import Concept from '../../../../components/Concept.astro';
+import Observer from '../../../../components/Observer.astro';
 
-<Badge text="v0.3.0 · Private PKI" variant="note" /> <Badge text="90–120 分鐘" />
+<Badge text="參考實作 · Private PKI" variant="note" /> <Badge text="90–120 分鐘" />
+
+<Aside type="note" title="這是選擇性的參考實作">
+本頁沿用同一套 Docker Compose 實驗環境，把一個技術主題從頭到尾走一遍。它是你在[學習專案](/learn/)卡住時的查閱資料，不是必經步驟，也不需要照它的 Git tag 命名。你在情境中自己的實作與決策，記在[我的實作紀錄](/journal/evolution/)。
+</Aside>
 
 **本章結束時，你可以：**
 
@@ -317,7 +321,7 @@ OpenSSL **能**產生這張憑證（簽名只是數學運算），但驗證時�
 | 04–06 放憑證、改 Nginx、reload | `./lab` 的 `install_pair` + `mode tls` |
 | 07 驗證 | `./lab inspect` + `curl --cacert` |
 
-## ⑨ Git Checkpoint · v0.3.0
+## ⑨ 自我檢查
 
 **驗收條件：**
 
@@ -330,7 +334,7 @@ OpenSSL **能**產生這張憑證（簽名只是數學運算），但驗證時�
 cp notes/TEMPLATE.md notes/03-private-ca.md
 git add notes/03-private-ca.md
 git diff --cached --name-only | grep -E '\.(key|pem|crt|csr|p12)$' && echo "!!! 有憑證或私鑰被 staged，停下來" || true
-git commit -m "docs(notes): chapter 03 two-tier private CA" && git tag v0.3.0
+git commit -m "docs(notes): chapter 03 two-tier private CA"
 ```
 
-詳細原始指令與瀏覽器實驗見 [原始操作手冊 02](/reference/02-manual-ca/)。
+詳細原始指令與瀏覽器實驗見 [原始操作手冊 02](/reference/manuals/02-manual-ca/)。

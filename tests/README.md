@@ -61,12 +61,14 @@ python3 tests/host-smoke.py
 ```bash
 ./lab portal
 ./lab http
-curl -fsS http://127.0.0.1:4321/roadmap/ >/dev/null
+curl -fsS http://127.0.0.1:4321/learn/ >/dev/null
 curl -fsS 'http://127.0.0.1:4321/observer/probe?trust=system&target=lab'
 ./lab stop-target
-curl -fsS http://127.0.0.1:4321/observe/ >/dev/null
+curl -fsS http://127.0.0.1:4321/reference/observer/ >/dev/null
 curl -fsS 'http://127.0.0.1:4321/observer/probe?trust=system&target=lab'
 ./lab http
 ```
 
-第二次 probe 應回報 target 連線失敗（Observer HTTP API 本身仍回 200，表示探測有完成）。開啟各章，驗證概念模擬可操作、進度可保存、探測結果與 CLI 一致。若 Portal 不在 4321，請依 `.env` 調整。再依六章做真實 CA、ACME、mTLS 和選修 GCP 驗收。
+第二次 probe 應回報 target 連線失敗（Observer HTTP API 本身仍回 200，表示探測有完成）。開啟學習地圖確認進度可保存；開啟「技術參考 › 參考實作」各頁，驗證概念模擬可操作、探測結果與 CLI 一致。若 Portal 不在 4321，請依 `.env` 調整。
+
+網站內容可在主機直接檢查（需 Node.js）：`cd site && npm ci && npm run build`，建置應無錯誤，舊網址（如 `/roadmap/`、`/01-http/`）會產生導向新位置的頁面。

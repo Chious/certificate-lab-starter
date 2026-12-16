@@ -1,0 +1,55 @@
+---
+title: 學習地圖
+description: 六個情境如何一路從單一 VM 演進到多客戶的私有雲，以及每個情境完成的標準。
+---
+import { Aside } from '@astrojs/starlight/components';
+import Roadmap from '../../../components/Roadmap.astro';
+import { scenarios } from '../../../data/scenarios';
+
+你不是為了學 CA 而建立一個 CA。你是在維護幾台主機的過程中，遇到了只有 CA 能解決的問題。
+
+## 規模如何長大
+
+```mermaid
+flowchart LR
+  S1["01<br/>一台 VM<br/>一個網站"] --> S2["02<br/>一台 VM<br/>多個服務"] --> S3["03<br/>多台 VM<br/>內部網路"]
+  S3 --> S4["04<br/>20 台主機<br/>自動化"] --> S5["05<br/>中央 + Edge<br/>設備身分"] --> S6["06<br/>多客戶<br/>長期維運"]
+```
+
+<table>
+  <thead><tr><th>情境</th><th>規模</th><th>要解決的問題</th><th>研究方向</th></tr></thead>
+  <tbody>
+    {scenarios.map((s) => <tr><td><a href={`/learn/${s.slug}/`}>{s.no} · {s.title}</a></td><td>{s.scale}</td><td>{s.problem}</td><td>{s.research}</td></tr>)}
+  </tbody>
+</table>
+
+<Aside type="note">
+上表的「研究方向」是提示，不是指定答案。如果你找到更適合的做法，在[實驗與決策](/journal/decisions/)寫下理由就好。
+</Aside>
+
+## 每個情境大致包含
+
+- **背景與現況**：目前有哪些主機、服務和限制。
+- **事件**：使用者反映、主管提出、或監控發現的新問題。一個情境可能有好幾個事件。
+- **研究方向**：值得調查的問題，沒有標準答案。
+- **參考資料**：站內的[技術參考](/reference/)與官方文件，還有少量必要的指令片段。
+- **驗收條件**：怎麼證明問題真的解決了。這是唯一必須達成的部分。
+
+各篇的段落數量不完全相同，因為問題本身不一樣。
+
+## 怎麼算「完成」
+
+- 達成該情境的驗收條件，而且用指令或工具**證明**，不是用瀏覽器的鎖頭目測。
+- 能說明你選擇的架構，以及沒有選的其他方案各有什麼代價。
+- 你的設定、腳本與決策紀錄已提交到自己的 Git Repository（私鑰與密碼除外）。
+
+<Roadmap />
+
+## 環境建議
+
+- **情境 01–02**：一台有公開 IP 的 VM（GCP、其他雲或家中的機器加上 port forwarding），以及一個你擁有的網域。
+- **情境 03–04**：多台 VM 或 Docker 網路模擬。IP、服務內容與主機數量都可以自行調整，不需要真的開發 ERP，用簡單的靜態頁或 `whoami` 類容器代替即可。
+- **情境 05**：幾個容器或 Raspberry Pi 扮演 Edge 設備。
+- **情境 06**：前面的成果，加上兩套彼此隔離的模擬客戶環境。
+
+Repository 原有的 `./lab` Compose 實驗可以當作情境 03–05 的起點或對照組，詳見[參考實作](/reference/guided/architecture/)。

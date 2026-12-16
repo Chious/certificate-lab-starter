@@ -1,0 +1,76 @@
+---
+title: 06 · 交付及維護不同客戶的私有雲
+description: 客戶網域不同、設備不同、網路會中斷、人員會交接。制定一套可以持續維護的架構。
+---
+import { Aside } from '@astrojs/starlight/components';
+import Incident from '../../../components/Incident.astro';
+
+<div class="lab-scenario-meta"><span><strong>規模</strong> 多個客戶 · 離線環境 · 長期維運</span><span><strong>承接</strong> 情境 03–05 的全部成果</span><span><strong>研究方向</strong> PKI 架構選型、信任隔離、備份、故障復原</span></div>
+
+## 背景
+
+公司把你做出來的私有雲包裝成產品，開始交付給不同客戶。每個客戶都有自己的網域、自己的設備，有的完全不能連 Internet。合約通常是五年以上，中間會換好幾手維運人員。
+
+這個情境的主要產出不是程式碼，而是**架構決策**和**可以交接的文件**。程式碼與實驗用來證明決策可行。
+
+模擬兩個客戶就夠了：`客戶 A`（可以上網）與 `客戶 B`（完全離線）。
+
+<Incident title="客戶 A 與客戶 B 能不能共用同一個 CA？">
+
+業務希望「一套搞定」，資安顧問說「絕對不行」。你要提出建議。
+
+</Incident>
+
+- 如果共用根 CA，客戶 A 的設備憑證能不能連進客戶 B 的系統？你能用 Name Constraints、不同的中繼 CA 或其他方式限制嗎？
+- 客戶自己有企業 CA（例如 Windows AD CS）並要求「用我們的 CA 簽」，你的架構能不能接？
+- 誰持有哪個客戶的根私鑰？合約結束時怎麼處理？
+
+<Incident title="客戶 B 的工廠網路與外網中斷了三週">
+
+</Incident>
+
+- 斷網期間，哪些憑證會到期？到期後哪些服務停擺？
+- 時間同步、套件更新、DNS 在離線環境裡由誰提供？
+- 你在情境 04 選的期限長度，在這裡還合適嗎？
+
+<Incident title="跑簽發服務的主機硬碟壞了">
+
+</Incident>
+
+- 從備份重建簽發服務需要哪些東西？那些東西現在在哪裡、誰能拿到？
+- 你**實際演練過**還原嗎？還原後，既有的伺服器與設備憑證還有效嗎？
+
+<Incident title="負責這個客戶的同事離職了，你接手">
+
+</Incident>
+
+- 他留下的文件，能讓你在不問任何人的情況下完成一次換發嗎？
+- 根 CA 再過兩年到期。你知道這件事嗎？知道該怎麼換嗎？
+
+## 這個情境的交付物
+
+- 一份**架構決策紀錄**：CA 階層、信任範圍、期限、撤銷方式、離線策略，每一項都有理由與被放棄的替代方案。
+- 一份**維運手冊（Runbook）**：新增主機、新增設備、停用設備、換發、根 CA 輪替、故障復原。
+- 一次**還原演練**的紀錄：從備份在全新的 VM 上恢復簽發能力。
+
+## 參考資料
+
+**站內：**[維運、故障排查與架構比較](/reference/guided/06-operations/) · [實驗與決策紀錄範本](/journal/decisions/) · [Root 私鑰隔離](/reference/manuals/03-private-acme/)
+
+**外部：**
+
+- [Smallstep：Production Considerations](https://smallstep.com/docs/step-ca/certificate-authority-server-production/)
+- [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280)（第 4.2.1.10 節 Name Constraints）
+- [Let’s Encrypt：Chain of Trust](https://letsencrypt.org/certificates/)（一個公有 CA 怎麼安排根與中繼）
+
+<Aside type="note">
+沒有一個架構適合所有客戶。能說清楚「這個客戶為什麼用這個架構」，比做出一個萬用平台更重要。
+</Aside>
+
+## 驗收條件
+
+- [ ] 兩個模擬客戶的信任完全隔離：一個客戶的任何憑證，都無法在另一個客戶的環境通過驗證，而且你用指令證明了這一點。
+- [ ] 離線客戶在沒有外網的情況下，能完成一次完整的換發。
+- [ ] 從備份在全新的 VM 上恢復簽發服務，並記錄所需時間與遺漏的步驟。
+- [ ] 另一個人（或一週後的你）能只靠 Runbook 完成新增設備與停用設備。
+- [ ] 架構決策紀錄中，每個決策都有被放棄的替代方案與放棄理由。

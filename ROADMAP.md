@@ -1,23 +1,34 @@
 # Certificate Lab — 學習路線
 
-目標：從「申請 SSL 並把 80 改成 443」進階到能解釋誰簽發、誰信任、誰使用、誰換發，以及如何驗證新憑證真的生效。全程同一 Web/API，不用 K8s。預估 6–10 小時（個人練習估算，不含 DNS 傳播）。
+學習主線是六個逐漸擴大的業務情境，每個情境承接前一個的成果，但不指定工具。完成標準是達成情境的驗收條件，並把自己的實作與決策提交到 Git。詳細內容見網站（`./lab portal` → `http://127.0.0.1:4321/learn/`）。
 
-## 網站版學習路線（Astro）
+| 情境 | 規模 | 要解決的問題 | 研究方向 |
+|---|---|---|---|
+| 01 部署自己的部落格 | 單一 VM · 公開網路 | 公開存取、網域與 HTTPS | DNS、Reverse Proxy、Let's Encrypt |
+| 02 一台主機的多個服務 | 單一 VM · 多個應用程式 | 統一入口、名稱與隔離 | Virtual Host、SNI、憑證共用、服務隔離 |
+| 03 建立公司私有雲 | 多台 VM · 內部網路 | 內部名稱、HTTPS 與信任 | Private DNS、私有 CA、信任派發、網路隔離 |
+| 04 管理 20 台主機 | 多服務 · 自動化維運 | 統一簽發、派發、換發與監控 | step-ca、ACME、Ansible、憑證盤點 |
+| 05 工廠設備與中央 Server | 中央 Server · 多台 Edge | 設備識別與停用 | API Key、mTLS、設備註冊與撤銷 |
+| 06 私有雲交付及維運 | 多客戶 · 離線 · 長期 | 可持續維護的架構 | PKI 選型、信任隔離、備份、故障復原 |
 
-啟動 `./lab portal`，在 `http://127.0.0.1:4321` 依序進行六章。原本五個實驗與指令均保留，公開憑證改成第六章選修。網站進度需自行勾選，實驗結果以真實探測及 CLI 為準。
+每個情境的紀錄放在 `notes/scenarios/`，決策放在 `notes/decisions/`（範本：`notes/TEMPLATE.md`、`notes/DECISION-TEMPLATE.md`）。情境驗收通過時可自行打 tag，例如 `scenario-03`。
 
-| 章節 | 觀察元件 | 建議 Git checkpoint |
-|---|---|---|
-| 01 HTTP 與 Reverse Proxy | Request Flow + 真實連線 | v0.1.0 |
-| 02 憑證與信任 | Trust Chain + 負向驗證 | v0.2.0 |
-| 03 兩層私有 CA | Chain Inspector + 換發前後 | v0.3.0 |
-| 04 ACME | 期限模擬 + 指紋觀察紀錄 | v0.4.0 |
-| 05 mTLS | Identity Playground + CLI 真實驗證 | v0.5.0 |
-| 06 維運與 GCP | 故障探測 + 公有憑證選修 | v1.0.0 |
+## 參考實作（原六章與原始實驗）
 
-每個 checkpoint 自行寫下 `notes/`、實作變更與驗收；不預建 Git tag。UI 概念模擬不代表真實憑證狀態。
+以下是原本以技術主題為主的教材，保留在網站「技術參考 › 參考實作」，作為卡住時的對照，不是必經步驟。
 
-## 原始實驗 Roadmap
+| 主題 | 觀察元件 |
+|---|---|
+| HTTP 與 Reverse Proxy | Request Flow + 真實連線 |
+| 憑證與信任 | Trust Chain + 負向驗證 |
+| 兩層私有 CA | Chain Inspector + 換發前後 |
+| ACME | 期限模擬 + 指紋觀察紀錄 |
+| mTLS | Identity Playground + CLI 真實驗證 |
+| 維運與 GCP | 故障探測 + 公有憑證選修 |
+
+UI 概念模擬不代表真實憑證狀態。
+
+### 原始實驗 Roadmap
 
 | 階段 | 主要問題 | 操作 | 驗收 |
 |---|---|---|---|

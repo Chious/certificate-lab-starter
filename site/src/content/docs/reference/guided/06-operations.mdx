@@ -3,9 +3,13 @@ title: 06 · 私有雲維運與 GCP
 description: 練習故障情境、建立排查流程，整理正式部署前要做的架構決策。
 ---
 import { Aside, Steps, Tabs, TabItem, Badge, CardGrid, Card } from '@astrojs/starlight/components';
-import Observer from '../../components/Observer.astro';
+import Observer from '../../../../components/Observer.astro';
 
-<Badge text="v1.0.0 · Private Cloud Certificate Lab" variant="note" /> <Badge text="60–120 分鐘（GCP 選修另計）" />
+<Badge text="參考實作 · Private Cloud Certificate Lab" variant="note" /> <Badge text="60–120 分鐘（GCP 選修另計）" />
+
+<Aside type="note" title="這是選擇性的參考實作">
+本頁沿用同一套 Docker Compose 實驗環境，把一個技術主題從頭到尾走一遍。它是你在[學習專案](/learn/)卡住時的查閱資料，不是必經步驟，也不需要照它的 Git tag 命名。你在情境中自己的實作與決策，記在[我的實作紀錄](/journal/evolution/)。
+</Aside>
 
 **本章結束時，你可以：**
 
@@ -222,7 +226,7 @@ sequenceDiagram
 
 <Steps>
 
-1. 讀完 [GCP 原始手冊](/reference/05-gcp-public/)，建立獨立 project 與**預算告警**。
+1. 讀完 [GCP 原始手冊](/reference/manuals/05-gcp-public/)，建立獨立 project 與**預算告警**。
 2. Compute Engine 建 VM（Ubuntu LTS、e2-small 即可），安裝 Docker，clone repo。
 3. 設定 DNS A 記錄指向 VM IP，防火牆只開 80 / 443，SSH 限制來源或用 IAP。
 4. `.env` 改 `LAB_BIND=0.0.0.0`、`HTTP_PORT=80`、`HTTPS_PORT=443`。
@@ -237,7 +241,7 @@ sequenceDiagram
 教學網站 4321 永遠只綁 127.0.0.1，即使在 GCP 也用 SSH tunnel。不要開放 step-ca 9000 或 API 3000。mTLS 與私有 CA 階段不要對 Internet 開放。
 </Aside>
 
-## ⑨ Git Checkpoint · v1.0.0
+## ⑨ 自我檢查
 
 **驗收條件：**
 
@@ -250,7 +254,6 @@ sequenceDiagram
 cp notes/TEMPLATE.md notes/06-operations.md
 git add notes/ && git diff --cached --name-only
 git commit -m "docs(notes): chapter 06 operations and architecture comparison"
-git tag v1.0.0
 ```
 
 到這裡，這個 Repository 就是一本由你親手實作、能重現每一種憑證架構與故障情境的技術手冊。

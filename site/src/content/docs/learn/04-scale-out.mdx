@@ -1,0 +1,104 @@
+---
+title: 04 · 公司從 3 台主機擴充到 20 台
+description: 人工管理憑證開始造成維護負擔。怎麼統一簽發、派發、換發，並且提前發現問題？
+---
+import { Aside } from '@astrojs/starlight/components';
+import Incident from '../../../components/Incident.astro';
+import InventoryMock from '../../../components/InventoryMock.astro';
+
+<div class="lab-scenario-meta"><span><strong>規模</strong> 多服務 · 自動化維運</span><span><strong>承接</strong> 情境 03 的私有雲與信任機制</span><span><strong>研究方向</strong> step-ca、ACME、Ansible、憑證盤點</span></div>
+
+## 背景
+
+情境 03 的私有雲運作得不錯，於是業務部門的新系統都往裡面放。半年後，你負責的主機從 4 台變成 20 台，服務超過 30 個。目前的做法還是你手動簽發、`scp` 到每台主機、登入 reload。
+
+不需要真的開 20 台 VM。3–5 台 VM 加上每台多個容器，或用 Docker 網路模擬多台主機，都足以暴露同樣的問題。
+
+<Incident title="新增第五台主機，你花了一整個下午">
+
+建帳號、裝套件、設 DNS、匯入根憑證、簽憑證、設 Proxy……每一步都做過，但每次都要重新查一次。
+
+</Incident>
+
+- 你在情境 02 與 03 記下的「新增一個服務要改幾個地方」，現在變成幾個？
+- 哪些步驟應該寫成腳本或 Ansible playbook？哪些步驟其實可以拿掉？
+- 「設定應該長什麼樣子」放在 Git，還是放在每台主機上？
+
+<Incident title="週一早上，監控 Dashboard 打不開：憑證上週六過期了">
+
+沒有人收到通知。你找了半小時才確定是哪一張。
+
+</Incident>
+
+- 你現在有一份「所有憑證在哪裡、何時到期」的清單嗎？它是從**設定檔**產生的，還是從**實際連線**觀察到的？兩者什麼時候會不一致？
+- 到期前多久應該告警？告警要送給誰？
+
+<InventoryMock />
+
+這個畫面可以在你真的遇到多主機管理問題後再自行開發。第一階段只需要 `curl`、`openssl` 和終端機就足夠。
+
+<Incident title="服務增加到 30 個，手動簽發每個月要做好幾次">
+
+你開始考慮讓主機自己申請、自己換發，就像公開網站用 Let’s Encrypt 那樣。
+
+</Incident>
+
+- ACME 協定能不能用在內部？step-ca 這類工具提供了什麼？
+- 內部 CA 怎麼確認「申請 `erp.corp…` 的真的是 ERP 那台主機」？HTTP-01、DNS-01 或其他驗證方式（provisioner）各適合什麼情況？
+- 憑證期限縮短到幾天，對你的維運是好事還是壞事？
+
+<Incident title="憑證更新了，網站仍然提供舊憑證">
+
+換發程式回報成功，檔案也是新的，但瀏覽器看到的還是舊的那張。
+
+</Incident>
+
+- 「檔案換了」和「服務正在使用新憑證」之間差了哪一步？
+- 換發流程最後要怎麼**驗證**成功，而不只是假設成功？
+
+<Incident title="簽發服務那台 VM 當機了兩個小時">
+
+</Incident>
+
+- 這兩個小時內，哪些服務會壞？哪些不受影響？如果它當機兩週呢？
+
+## 用得到的片段
+
+```bash
+# 從實際連線取得某端點目前提供的憑證：到期日、序號、指紋
+openssl s_client -connect HOST:443 -servername HOST </dev/null 2>/dev/null \
+  | openssl x509 -noout -enddate -serial -fingerprint -sha256
+
+# 憑證在 N 秒內會到期嗎？（回傳值可以直接給腳本或監控使用）
+openssl x509 -checkend $((14*24*3600)) -noout -in cert.pem
+```
+
+```bash
+# Certbot 換發成功後才執行的 hook（其他 ACME 用戶端也有類似機制）
+certbot renew --deploy-hook "systemctl reload nginx"
+```
+
+<Aside type="tip">
+換發後比對**線上端點**的指紋，而不是比對檔案。這是本情境最重要的一個習慣。
+</Aside>
+
+## 參考資料
+
+**站內：**[自動換發參考實作（step-ca + Certbot）](/reference/guided/04-acme/) · [step-ca 操作手冊](/reference/manuals/03-private-acme/) · [故障排查決策樹](/reference/guided/06-operations/) · [診斷工具：Observer](/reference/observer/)
+
+**外部：**
+
+- [Smallstep：Configure ACME Clients](https://smallstep.com/docs/tutorials/acme-protocol-acme-clients/)
+- [Smallstep：Certificate Renewal Options](https://smallstep.com/docs/step-ca/renewal/)
+- [Smallstep：Run step-ca in Docker](https://smallstep.com/docs/tutorials/docker-tls-certificate-authority/)
+- [Certbot User Guide](https://eff-certbot.readthedocs.io/en/stable/using.html)
+- [Ansible Documentation](https://docs.ansible.com/)
+- [RFC 8555：ACME](https://www.rfc-editor.org/rfc/rfc8555)
+
+## 驗收條件
+
+- [ ] 新增一台主機並讓它提供受信任的 HTTPS，只需要一個指令或一個 playbook，而且可以重複執行。
+- [ ] 有一份從**實際連線**產生的憑證清單，能列出每個端點的到期日，並對即將到期者發出告警。
+- [ ] 換發是自動的；強制換發一次後，能用線上指紋證明新憑證已生效。
+- [ ] 停掉簽發服務，記錄哪些事情立刻失敗、哪些在多久之後才會失敗。
+- [ ] 紀錄中說明「誰可以申請哪些名稱」，以及你怎麼限制它。

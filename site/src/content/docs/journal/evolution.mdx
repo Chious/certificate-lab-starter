@@ -1,0 +1,68 @@
+---
+title: 架構演進
+description: 每解決一個事件，就留下一張「現在長什麼樣子」的圖。Git 保存的是你自己的實作與決策。
+---
+import { Aside, FileTree, Steps } from '@astrojs/starlight/components';
+
+這一區不是教材，是你的工作日誌的格式說明。網站本身不會儲存你的紀錄，紀錄放在你自己的 Git Repository。
+
+## Git 保存什麼
+
+舊版教材是「執行完指令後打 tag」。現在 Git 應該保存**你自己寫的東西**：
+
+- 部署設定：Proxy 設定、Compose 檔、systemd unit、DNS zone。
+- 自動化：腳本、Ansible playbook、換發 hook、盤點與監控腳本。
+- 紀錄：每個情境的架構快照與決策。
+
+**永遠不提交：** 私鑰、P12、密碼、`.env`、真實客戶資料。提交前執行 `git diff --cached --name-only` 再看一次。
+
+## 建議的目錄結構
+
+不必照抄，但請保持一致：
+
+<FileTree>
+- infra/ 你自己的實作（情境 01 開始累積）
+  - blog/
+  - corp/
+  - …
+- notes/
+  - TEMPLATE.md 情境紀錄範本
+  - DECISION-TEMPLATE.md 決策紀錄範本
+  - scenarios/
+    - 01-public-blog.md
+    - 03-private-cloud.md
+  - decisions/
+    - 0001-tls-termination-at-proxy.md
+    - 0002-private-ca-vs-dns01.md
+</FileTree>
+
+兩份範本已放在 Repository 的 `notes/TEMPLATE.md` 與 `notes/DECISION-TEMPLATE.md`，複製後使用。
+
+## 每個事件結束時
+
+<Steps>
+
+1. **畫現況圖**：主機、服務、網路邊界、信任邊界、這次變動的位置。一張小圖就好，不要把所有細節塞進去。
+2. **寫變動**：改了什麼、為什麼改、怎麼驗證它真的生效（附指令與去識別化的輸出）。
+3. **記決策**：如果這次做了選擇（工具、架構、期限），寫一份[決策紀錄](/journal/decisions/)。
+4. **提交**：設定、腳本與紀錄放在同一個 commit，讓之後能從 Git 歷史看到「當時為什麼這樣做」。
+5. **情境驗收通過時**，可以打一個 tag，例如 `scenario-03`。
+
+</Steps>
+
+## 架構快照怎麼畫
+
+一張好的快照只回答「這次哪裡變了」。例如情境 03 加入內部 DNS 之後：
+
+```mermaid
+flowchart LR
+  E["員工電腦"] -- "① 查 erp.corp…" --> DNS["DNS（vm-gw）"]
+  E -- "② HTTP" --> ERP["vm-erp"]
+```
+<p class="lab-figcap">示意：只畫跟這次變動有關的元件。下一次加入 HTTPS 時，再畫一張新的。</p>
+
+前後兩張圖並排放在紀錄裡，比一張越長越大的總圖更容易讀。
+
+<Aside type="tip">
+Mermaid 在 GitHub、GitLab 與這個網站都能直接渲染。也可以用手繪照片，重點是有留下來。
+</Aside>

@@ -1,6 +1,8 @@
 # Certificate Lab
 
-從 Nginx Proxy Manager / Let's Encrypt 的使用經驗出發，理解私有 HTTPS、兩層 CA、自動換發，以及 ATAK 類型的 mTLS。新增 Astro + Starlight 學習網站；不需要 Kubernetes、資料庫或應用程式前端框架。
+一個以**真實維運情境**驅動的基礎設施學習專案：從部署自己的部落格開始，逐步演進到多台主機的公司私有雲、工廠設備身分，以及多客戶的長期維運。憑證只是途中會遇到的其中一個問題；DNS、Reverse Proxy、自動化、監控也會自然出現。
+
+網站以 Astro + Starlight 呈現情境、事件、研究方向與驗收條件，**不提供完整答案**。原本的六章技術教材、Docker Compose 實驗與 Observer 保留為選擇性的參考實作。不需要 Kubernetes、資料庫或應用程式前端框架。
 
 **這是學習環境，不是生產用 PKI。** 請使用全新測試 CA，不要匯入公司 CA 金鑰；預設只綁定 localhost。CA 與 API 不對外開放。沒有真正的設備註冊、撤銷、簽發政策及 HA。不要將測試根 CA 安裝到公司電腦。
 
@@ -42,16 +44,18 @@ ssh -L 4321:127.0.0.1:4321 使用者@主機
 
 | 內容 | 網址 |
 |---|---|
-| 學習路線 | <http://127.0.0.1:4321/roadmap/> |
-| 01 HTTP 與 Reverse Proxy | <http://127.0.0.1:4321/01-http/> |
-| 02 憑證與信任 | <http://127.0.0.1:4321/02-trust/> |
-| 03 兩層私有 CA | <http://127.0.0.1:4321/03-private-ca/> |
-| 04 自動換發 | <http://127.0.0.1:4321/04-acme/> |
-| 05 mTLS 設備身分 | <http://127.0.0.1:4321/05-mtls/> |
-| 06 私有雲維運 | <http://127.0.0.1:4321/06-operations/> |
-| 即時觀察台 | <http://127.0.0.1:4321/observe/> |
+| 學習地圖 | <http://127.0.0.1:4321/learn/> |
+| 01 部署自己的部落格 | <http://127.0.0.1:4321/learn/01-public-blog/> |
+| 02 一台主機的多個服務 | <http://127.0.0.1:4321/learn/02-multi-service/> |
+| 03 建立公司私有雲 | <http://127.0.0.1:4321/learn/03-private-cloud/> |
+| 04 管理 20 台主機 | <http://127.0.0.1:4321/learn/04-scale-out/> |
+| 05 工廠設備與中央 Server | <http://127.0.0.1:4321/learn/05-edge-devices/> |
+| 06 私有雲交付及維運 | <http://127.0.0.1:4321/learn/06-delivery/> |
+| 我的實作紀錄（格式說明） | <http://127.0.0.1:4321/journal/evolution/> |
+| 技術參考（概念、指令、參考實作） | <http://127.0.0.1:4321/reference/> |
+| 診斷工具：Observer（選用） | <http://127.0.0.1:4321/reference/observer/> |
 
-`docs/*.md` 的操作手冊也收錄在網站左側的「原始操作手冊」。
+網站分成三區：「學習專案」是六個情境；「我的實作紀錄」說明如何在自己的 Repository 記錄架構演進與決策（範本在 `notes/`）；「技術參考」收錄概念、診斷指令、原本的六章教材（參考實作）、`docs/*.md` 原始操作手冊與外部文件。舊網址（如 `/01-http/`、`/roadmap/`）會自動導向新位置。
 
 ### 4. 關閉與再次開啟
 
@@ -77,7 +81,7 @@ cp -n .env.example .env   # 僅首次需要；已有 .env 時不會覆蓋
 curl http://127.0.0.1:8080/api/health
 ```
 
-先開 `http://127.0.0.1:4321`（若 `.env` 改過 `PORTAL_PORT`，使用該 port）閱讀六章教材、概念模擬與即時觀察台。初次建置需下載 npm 套件及 Docker images。
+先開 `http://127.0.0.1:4321`（若 `.env` 改過 `PORTAL_PORT`，使用該 port）從學習地圖開始。下面的 `./lab` 指令屬於選擇性的參考實作環境。初次建置需下載 npm 套件及 Docker images。
 
 **只看學習網站不需要在主機安裝 Node.js 或執行 `npm install`**：`./lab portal` 會透過 Docker Compose，在容器內安裝套件、建置 Astro 並以 Nginx 提供網頁。只看網站時，執行 `./lab portal` 一個指令即可（`./lab http` 是啟動實驗目標）。
 
@@ -87,14 +91,14 @@ curl http://127.0.0.1:8080/api/health
 
 - `./lab portal`：建置網站、啟動獨立 Observer。修改教材後重跑此指令。
 - `./lab stop-target`：停掉實驗 proxy / api，教學網站仍可用；再執行相應 lab 指令恢復。
-- 網站進度及觀察到的指紋變化記在瀏覽器 localStorage，非實際 Git commit 或完整稽核記錄。`notes/TEMPLATE.md` 可用於 Git 學習紀錄。
-- 開發教材（選用，只有需要存檔即時預覽時；主機需有 Node.js 與 npm）：先執行 `./lab portal`，再 `cd site && npm install && npm run dev`；開 `http://127.0.0.1:4322`。Dev server 的 `/observer` 轉發到預設 portal 4321；若改 PORTAL_PORT 也需改 vite 設定。原始操作手冊在 `docs/`，建置/開發前由 sync script 匯入，勿直接修改生成的 reference 目錄。
+- 網站進度及觀察到的指紋變化記在瀏覽器 localStorage，非實際 Git commit 或完整稽核記錄。情境紀錄與決策紀錄的範本是 `notes/TEMPLATE.md`、`notes/DECISION-TEMPLATE.md`。
+- 開發教材（選用，只有需要存檔即時預覽時；主機需有 Node.js 與 npm）：先執行 `./lab portal`，再 `cd site && npm install && npm run dev`；開 `http://127.0.0.1:4322`。Dev server 的 `/observer` 轉發到預設 portal 4321；若改 PORTAL_PORT 也需改 vite 設定。原始操作手冊在 `docs/`，建置/開發前由 sync script 匯入 `site/src/content/docs/reference/manuals/`，勿直接修改該生成目錄。
 - Observer 只讀公開憑證，固定對 Compose proxy 的 80/443 發送診斷與嚴格驗證請求，不能指定任意主機、不能控制 CA 或讀取私鑰；結果不是瀏覽器信任判斷。mTLS 成功情境仍由 curl 或獨立測試瀏覽器觀察。
 - GCP 私有實驗：SSH tunnel 另外加 `-L 4321:127.0.0.1:4321`。Portal 永遠綁定 loopback，不隨 LAB_BIND 改變。
 
 ## 學習順序
 
-完整的 [ROADMAP.md](ROADMAP.md) 提供學習目標、驗收與術語表。建議從[網站版教材](#看學習教材網站)閱讀；下表是各階段對應的 Markdown 操作手冊與指令（分段方式與網站六章不同）：
+學習主線是網站上的六個情境（見 [ROADMAP.md](ROADMAP.md)）。下表是**參考實作**用的 Markdown 操作手冊與指令，卡住或想對照時再使用：
 
 | 階段 | 文件 | 主要指令 |
 |---|---|---|
@@ -119,7 +123,7 @@ flowchart LR
 
 ## 原始碼
 
-- `site/`：Astro + Starlight 六章互動教材、Roadmap、Observer UI。
+- `site/`：Astro + Starlight 學習網站：六個情境（`learn/`）、實作紀錄說明（`journal/`）、技術參考與參考實作（`reference/`）。
 - `observer/`：固定目標的唯讀 TLS 探測服務。
 - `portal/`：獨立教學站 Nginx 配置。
 - `web/`：HTML/CSS/JS，顯示真實 request 的協定、TLS 版本、mTLS 驗證狀態。
