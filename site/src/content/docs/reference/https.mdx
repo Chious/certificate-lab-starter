@@ -1,0 +1,151 @@
+---
+title: 為什麼後端只有 HTTP，網站卻可以使用 HTTPS？
+description: 你的程式從沒碰過憑證，網站卻有鎖頭。一次請求其實分成兩段，HTTPS 只在其中一段。
+---
+import { Aside } from '@astrojs/starlight/components';
+import Concept from '../../../components/Concept.astro';
+
+<div class="lab-scenario-meta"><span><strong>理解背後的原理</strong></span><span>適合正在進行 [情境 01](/learn/01-public-blog/)、[情境 02](/learn/02-multi-service/) 的讀者</span></div>
+
+你把部落格放上 VM，前面放了 Nginx（或 Caddy、Nginx Proxy Manager）。填好網域、按幾下按鈕，網址列就出現了鎖頭。
+
+但你的程式從頭到尾沒改過一行，它仍然只在 `http://127.0.0.1:3000` 上回應，也沒有任何憑證。那 HTTPS 是誰做的？
+
+## 一次請求，其實是兩段路
+
+訪客的瀏覽器並不是直接連到你的程式，而是先連到擋在前面的入口服務。入口服務收到請求後，再自己去問你的程式：
+
+```mermaid
+flowchart LR
+  B["訪客的瀏覽器"] -->|"加密（HTTPS）<br/>經過 Wi-Fi、ISP、Internet"| P["入口服務"]
+  P -->|"未加密（HTTP）<br/>同一台主機內"| A["你的程式"]
+```
+<p class="lab-figcap">HTTPS 只保護第一段：會經過別人網路的那一段。</p>
+
+可以把入口服務想成大樓的櫃台：外面的人只跟櫃台說話，櫃台確認身分、拆開信封，再把內容轉給樓上的你。
+
+- **第一段**會經過咖啡廳 Wi-Fi、電信業者與 Internet，任何一段都可能被竊聽或竄改，所以需要加密，也需要讓瀏覽器確認「我連到的真的是這個網站」。
+- **第二段**只在同一台主機（或同一個 Docker 網路）裡，所以通常維持 HTTP。
+
+這個擋在前面、負責轉發請求的入口，叫做 **Reverse Proxy**。它在入口處把 HTTPS 解開、再用 HTTP 轉給後端的做法，叫做 **TLS termination**（加密在這裡結束）。
+
+切換看看同一個請求在兩段路上長什麼樣子：
+
+<Concept kind="flow" />
+
+## 這樣做有什麼好處？
+
+- **憑證只放在一個地方。** 換憑證時只要重新載入 Proxy，十個後端服務都不用動。
+- **你的程式不持有私鑰。** 少一個可能外洩的地方。
+- **入口統一。** 之後的轉址、多網站共用一個 IP（[情境 02](/learn/02-multi-service/)）、甚至驗證設備身分（[情境 05](/learn/05-edge-devices/)），都在這一層處理。
+
+## 要付出什麼代價？
+
+第二段是明文，所以有一個前提：**沒有人能繞過入口，直接連到你的程式**。
+
+如果後端的 port 3000 對外開放，任何人都能跳過 HTTPS 直接存取，還能偽造 Proxy 原本會加上的資訊（例如「這個請求是 HTTPS 來的」）。這是[情境 02](/learn/02-multi-service/) 驗收條件裡「後端不能被直接存取」的原因。
+
+如果第二段會經過不可信的網路（例如跨機房），就要另外加密，那是另一個主題。
+
+<Aside type="danger" title="不要用 curl -k 驗收">
+`-k`（`--insecure`）會關閉所有憑證檢查。它只能證明「加密握手做得起來」，不能證明「連到的是對的伺服器」。瀏覽器的「繼續前往（不安全）」也一樣。
+</Aside>
+
+---
+
+以下內容依需要展開。
+
+<details>
+<summary>技術細節：後端怎麼知道外面是 HTTPS？</summary>
+
+後端只看得到 Proxy 轉來的 HTTP 請求。Proxy 會加上幾個 header 告訴後端原本的狀況：
+
+```nginx
+location /api/ {
+    proxy_pass http://api:3000;                    # 第二段：HTTP
+    proxy_set_header X-Forwarded-Proto $scheme;     # http 或 https
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header Host              $host;
+}
+```
+
+`proxy_set_header` 會**覆寫**客戶端送來的同名 header，所以從外面偽造沒有用。前提仍然是：後端只能從 Proxy 存取。
+
+本 Repository 的實驗環境用 `X-Lab-Protocol`、`X-Lab-TLS` 等自訂 header 做同樣的事，見 `nginx/routes.conf`。
+
+</details>
+
+<details>
+<summary>技術細節：Port 80 與 443 只是慣例</summary>
+
+決定是不是 HTTPS 的，是「這個 port 上的服務有沒有做 TLS 握手」，不是號碼本身。HTTPS 也可以跑在 8443。
+
+瀏覽器輸入 `https://example.com` 時預設連 443、`http://` 預設連 80。所以對外網站通常兩個都開：443 提供 HTTPS，80 把訪客轉到 HTTPS，並留給 Let's Encrypt 驗證網域使用（見[憑證到期了怎麼辦？](/reference/renewal/)）。
+
+</details>
+
+<details>
+<summary>實作參考：最小的 Nginx 設定</summary>
+
+只有 HTTP：
+
+```nginx
+server {
+    listen 80;
+    server_name blog.example.com;
+    location / { proxy_pass http://127.0.0.1:3000; }
+}
+```
+
+加上 HTTPS（和 Nginx Proxy Manager 替你產生的設定本質上相同）：
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name blog.example.com;
+    ssl_certificate     /etc/ssl/blog/fullchain.pem;   # 送給瀏覽器的憑證鏈
+    ssl_certificate_key /etc/ssl/blog/privkey.pem;     # 只有 Nginx 讀得到
+    ssl_protocols TLSv1.2 TLSv1.3;
+    location / { proxy_pass http://127.0.0.1:3000; }
+}
+```
+
+後端只要綁在 `127.0.0.1` 或只加入內部 Docker 網路，就無法從外面直接連到。
+
+</details>
+
+<details>
+<summary>用本 Repository 的實驗環境驗證</summary>
+
+環境說明見[參考實作與 Source Code](/reference/lab/)。
+
+```bash
+cp -n .env.example .env
+./lab portal && ./lab http
+curl -s http://127.0.0.1:8080/api/connection                  # "protocol":"http"
+curl -s --max-time 3 http://127.0.0.1:3000/ || echo "3000 沒有對外，這是預期的"
+
+./lab self            # 產生自簽憑證並切到 HTTPS
+./lab inspect         # subject 與 issuer 相同 = 自簽
+curl --resolve web.lab.test:8443:127.0.0.1 \
+  --cacert runtime/pki/self/fullchain.pem https://web.lab.test:8443/api/connection
+# "protocol":"https"，但 upstream 仍是 "HTTP (proxy → API)"
+```
+
+`--resolve` 讓 curl 把 `web.lab.test` 解析到 127.0.0.1，但仍用 `web.lab.test` 做名稱檢查，不必改 `/etc/hosts`。
+
+| 動作 | 預期 | 說明 |
+| --- | --- | --- |
+| `curl -H 'X-Lab-Protocol: https' http://127.0.0.1:8080/api/connection` | 仍是 `"protocol":"http"` | Proxy 覆寫 header |
+| 用 `https://127.0.0.1:8443` 連線 | `no alternative certificate subject name matches` | 名稱比對看 SAN |
+| `./lab stop-target` 後重整學習網站 | 學習網站正常 | 學習網站與實驗目標是兩個入口 |
+
+完整指令紀錄：Repository 內的 `docs/01-http-self.md`。
+
+</details>
+
+## 延伸閱讀
+
+- [瀏覽器為什麼相信一個網站？](/reference/trust/)：有了 HTTPS，為什麼還可能顯示不安全。
+- [Nginx：Configuring HTTPS servers](https://nginx.org/en/docs/http/configuring_https_servers.html)
+- [Caddy：Automatic HTTPS](https://caddyserver.com/docs/automatic-https)：Caddy 把憑證申請與換發都自動化了，適合對照它替你省掉了哪些步驟。

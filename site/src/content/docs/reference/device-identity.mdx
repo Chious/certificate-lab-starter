@@ -1,0 +1,210 @@
+---
+title: 伺服器怎麼知道是哪一台設備在上傳資料？
+description: 設備自己寫的編號不能當證明。從一台不存在的 edge-07 開始，理解設備身分、雙向驗證與停用設備。
+---
+import { Aside } from '@astrojs/starlight/components';
+import Concept from '../../../components/Concept.astro';
+
+<div class="lab-scenario-meta"><span><strong>理解背後的原理</strong></span><span>適合正在進行 [情境 05：建立你的第一座虛擬工廠](/learn/05-edge-devices/) 的讀者</span></div>
+
+中央 Server 的資料庫裡出現了一批來自 `edge-07` 的量測資料，但工廠根本沒有 `edge-07`。
+
+你回頭看上傳的格式：
+
+```json
+{ "deviceId": "edge-07", "lineSpeed": 120.5, "temperature": 185.2 }
+```
+
+`deviceId` 是設備**自己寫的**。任何能連到中央 Server 的程式，都能寫上任何編號。
+
+## 名字是自己寫的，不能當證明
+
+前面幾篇文章都在回答「客戶端怎麼確認伺服器是真的」。這次反過來：**伺服器要確認客戶端是誰**。
+
+常見的做法有幾種，差別在於「證明的東西能不能被複製」：
+
+| 做法 | 證明了什麼 | 弱點 |
+| --- | --- | --- |
+| 在資料裡寫設備編號 | 什麼都沒證明 | 任何人都能寫 |
+| 每台設備一組 API Key | 持有這串密碼 | 密碼可以被複製、轉傳、寫進設定檔，複製後無法分辨誰是原本那台 |
+| 每台設備一張自己的憑證 | 持有一把**從不離開設備**的私鑰 | 私鑰若被複製一樣會被冒用，但它從不在網路上傳送 |
+
+第三種做法的關鍵是：設備不會把秘密送出去，而是**用私鑰對這次連線簽名**，伺服器用憑證裡的公鑰檢查簽名。就算有人錄下整段連線，也無法重播。
+
+## 一般 HTTPS 與雙向驗證
+
+```mermaid
+flowchart LR
+  subgraph A["一般 HTTPS"]
+    direction LR
+    D1["設備"] -->|"確認伺服器是真的"| S1["中央 Server"]
+  end
+  subgraph B["雙向驗證"]
+    direction LR
+    D2["設備"] -->|"確認伺服器是真的"| S2["中央 Server"]
+    S2 -->|"確認是哪一台設備"| D2
+  end
+```
+
+讓伺服器也在加密握手時要求客戶端出示憑證，就叫做 **mTLS**（mutual TLS，雙向 TLS）。沒有合法憑證的連線，**連請求都送不到你的程式**，在入口就被擋下。
+
+設備憑證和網站憑證可以由同一個公司 CA 簽發（見[公司如何自己簽發憑證？](/reference/private-ca/)），差別在用途：網站憑證標記為「伺服器用」，設備憑證標記為「客戶端用」。
+
+選擇不同的客戶端，看看入口怎麼判斷：
+
+<Concept kind="identity" />
+
+## 驗證通過，不代表有權限
+
+mTLS 回答的是「**你是誰**」（身分驗證），不是「**你能做什麼**」（授權）。
+
+`edge-01` 通過驗證，不代表它可以上傳 `extruder-02` 的資料，也不代表它可以下指令關掉機台。這些判斷要在你的程式裡做：入口把驗證結果與設備身分交給後端，後端再查這台設備被允許做什麼。
+
+## 設備遺失了怎麼辦？
+
+再替同一台設備簽一張新憑證，**不會讓舊的那張失效**。舊憑證在到期前都有效。要讓一台設備立刻不能連線，有幾種做法：
+
+| 做法 | 怎麼運作 | 代價 |
+| --- | --- | --- |
+| 撤銷清單（CRL / OCSP） | CA 公告「這幾張已作廢」，入口連線時檢查 | 清單要派發、更新；入口要確實檢查 |
+| 很短的憑證壽命 | 憑證只有幾小時效期，不再續發就自然失效 | 換發必須完全自動化且可靠 |
+| 應用層允許清單 | 後端維護「目前有效的設備」，停用就從清單移除 | 每次請求都要查；與憑證狀態要保持一致 |
+
+選哪一種，是[情境 05](/learn/05-edge-devices/) 要你決定並證明的事。
+
+---
+
+以下內容依需要展開。
+
+<details>
+<summary>技術細節：握手時多了什麼</summary>
+
+```mermaid
+sequenceDiagram
+  participant C as 設備（edge-01）
+  participant N as 入口（Nginx）
+  C->>N: ClientHello
+  N-->>C: 伺服器憑證
+  rect rgba(24,116,92,.12)
+  N-->>C: 請出示憑證（我接受公司 CA 簽發的）
+  C->>N: edge-01 的憑證 + 中繼
+  C->>N: 用 edge-01 的私鑰簽署這次握手
+  end
+  Note over N: 檢查鏈、期限、用途 = clientAuth<br/>檢查簽章
+  N->>N: 驗證結果 = SUCCESS，身分 = CN=edge-01
+```
+
+綠色框是 mTLS 多出來的部分。最後那一步（CertificateVerify）是關鍵：憑證是公開的，光出示憑證不夠，必須用對應的私鑰簽名。
+
+</details>
+
+<details>
+<summary>技術細節：網站憑證與設備憑證的差別</summary>
+
+| 欄位 | 網站憑證 | 設備憑證 |
+| --- | --- | --- |
+| 簽發者 | 公司 CA | 公司 CA（可以相同，也可以分成兩個中繼） |
+| 用途（Extended Key Usage） | `serverAuth` | `clientAuth` |
+| 名稱（SAN） | `DNS:erp.corp.example.com` | 例如 `URI:urn:factory:device:edge-01` |
+| 誰持有私鑰 | 伺服器 | 設備本身 |
+| 誰驗證它 | 客戶端 | 中央 Server 的入口 |
+
+把網站與設備拆成兩個中繼 CA（Server CA / Device CA），入口就可以只信任 Device CA，網站憑證就算外洩也無法拿來冒充設備。
+
+</details>
+
+<details>
+<summary>技術細節：P12 是什麼？</summary>
+
+**PKCS#12（.p12 / .pfx）**是一個加密的檔案，把私鑰與憑證鏈打包在一起，方便匯入手機、瀏覽器或 Windows。
+
+許多需要設備憑證的 App（例如 ATAK）會要求匯入**兩個**檔案，對應雙向驗證的兩個方向：
+
+| 匯入項目 | 內容 | 用途 |
+| --- | --- | --- |
+| Client certificate（`.p12`） | 設備私鑰 + 設備憑證 + 中繼 | 向伺服器證明「我是誰」 |
+| Truststore | 公司 CA 的 Root 公開憑證 | 確認「伺服器是真的」 |
+
+P12 的匯出密碼通常要和檔案一起交給現場人員，它只保護檔案在傳送途中，不保護匯入後的私鑰。
+
+```bash
+openssl pkcs12 -export -inkey privkey.pem -in cert.pem -certfile ca.crt -name edge-01 -out edge-01.p12
+openssl pkcs12 -in edge-01.p12 -info -nokeys     # 檢查內容
+```
+
+</details>
+
+<details>
+<summary>實作參考：Nginx 要求客戶端憑證</summary>
+
+```nginx
+server {
+    listen 443 ssl;
+    ssl_certificate        /etc/ssl/ingest/fullchain.pem;
+    ssl_certificate_key    /etc/ssl/ingest/privkey.pem;
+    ssl_client_certificate /etc/ssl/ingest/device-ca.pem;   # 信任哪個 CA 簽的設備
+    ssl_verify_client      on;                              # 必須出示（optional = 交給後端判斷）
+    ssl_verify_depth       2;
+    # ssl_crl /etc/ssl/ingest/device.crl;                   # 撤銷清單
+
+    location / {
+        proxy_pass http://ingest:3000;
+        proxy_set_header X-Client-Verify  $ssl_client_verify;   # SUCCESS / NONE / FAILED:原因
+        proxy_set_header X-Client-Subject $ssl_client_s_dn;     # CN=edge-01
+        proxy_set_header X-Client-Serial  $ssl_client_serial;
+    }
+}
+# port 80 不能提供同樣的服務，否則可以繞過驗證
+```
+
+```bash
+# 設備端
+curl --cacert root.crt --cert edge-01.crt --key edge-01.key https://ingest.corp.example.com/upload
+```
+
+後端依賴這些 header 判斷身分時，必須確定沒有人能繞過入口直接連到後端（見[為什麼後端只有 HTTP？](/reference/https/)）。
+
+</details>
+
+<details>
+<summary>用本 Repository 的實驗環境驗證</summary>
+
+需要先完成私有 CA 實驗（`./lab ca-init`），並移除換發排程。環境說明見[參考實作與 Source Code](/reference/lab/)。
+
+```bash
+./lab client edge-01 && ./lab client edge-02      # 簽發兩台設備的憑證
+./lab mtls                                        # 入口改為要求客戶端憑證
+
+R="--resolve web.lab.test:8443:127.0.0.1"; ROOT=runtime/pki/root/root.crt; C=runtime/pki/clients
+curl -s $R --cacert $ROOT https://web.lab.test:8443/api/connection | head -3
+# 400 No required SSL certificate was sent
+curl -s $R --cacert $ROOT --cert $C/edge-01/fullchain.pem --key $C/edge-01/privkey.pem \
+  https://web.lab.test:8443/api/connection
+# "clientVerification":"SUCCESS","clientSubject":"CN=edge-01"
+
+./lab p12 edge-01                                 # 匯出 P12
+```
+
+**五種被拒絕的情況：**
+
+| 客戶端 | 預期 | 原因 |
+| --- | --- | --- |
+| 沒帶憑證 | `400 No required SSL certificate was sent` | 沒出示 |
+| 自簽憑證 | `400 The SSL certificate error` | 不是公司 CA 簽的 |
+| 拿網站憑證當設備憑證 | `400 The SSL certificate error` | 用途是 serverAuth |
+| edge-01 的憑證 + edge-02 的私鑰 | curl 本地錯誤 | 憑證沒用，需要對應的私鑰 |
+| `./lab client edge-03 1` 隔天再用 | `400 The SSL certificate error` | 過期 |
+
+另外確認：`curl http://127.0.0.1:8080/api/connection` 回 403（HTTP 不能繞過）；加上 `-H 'X-Lab-Client-Subject: CN=admin'` 仍顯示 `CN=edge-01`（偽造無效）。
+
+[Observer](/reference/observer/) 沒有客戶端私鑰，在這個模式下被拒絕是預期結果。
+
+完整指令紀錄：Repository 內的 `docs/04-mtls.md`。
+
+</details>
+
+## 延伸閱讀
+
+- [Nginx：ssl_verify_client](https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_verify_client)
+- [Smallstep Tutorials](https://smallstep.com/docs/tutorials/)：搜尋 mTLS 與 device identity。
+- [Google Cloud：IoT backend security best practices](https://cloud.google.com/architecture/connected-devices/bps-running-iot-backend-securely)：自己實作過一輪後，對照正式環境的設備身分設計。

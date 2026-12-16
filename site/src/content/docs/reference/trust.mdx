@@ -1,0 +1,169 @@
+---
+title: 為什麼我的網站有憑證，瀏覽器仍然顯示不安全？
+description: 任何人都能做一張寫著你網域的憑證。瀏覽器真正在意的，是誰替這張憑證擔保。
+---
+import { Aside } from '@astrojs/starlight/components';
+import BrowserWarning from '../../../components/BrowserWarning.astro';
+import Concept from '../../../components/Concept.astro';
+
+<div class="lab-scenario-meta"><span><strong>理解背後的原理</strong></span><span>適合正在進行 [情境 01](/learn/01-public-blog/) 到 [情境 03](/learn/03-private-cloud/) 的讀者</span></div>
+
+為了測試，你用一行指令替部落格產生了一張憑證。Nginx 設定好了，網址也是 `https://`，但瀏覽器仍然擋在前面：
+
+<BrowserWarning url="https://blog.example.com" code="NET::ERR_CERT_AUTHORITY_INVALID" />
+
+打開憑證看，名稱完全正確，連線也確實加密了。瀏覽器到底在擔心什麼？
+
+## 加密很容易，證明身分很難
+
+任何人都能產生一張寫著 `blog.example.com` 的憑證，**包括攻擊者**。如果瀏覽器接受任何憑證，攻擊者只要在咖啡廳 Wi-Fi 上攔截你的連線，送出自己做的憑證，就能假冒你的網站，而連線一樣是「加密的」。
+
+所以憑證本身不證明什麼。重要的是**誰替它擔保**。
+
+這就像證件：自己印的名片上寫什麼都可以，但政府發的身分證，大家相信的是發證單位。瀏覽器手上也有一份「我信任的擔保者」名單，大約一百多家，出廠時就已經內建在作業系統或瀏覽器裡。
+
+## 瀏覽器每次連線都會檢查四件事
+
+1. **擔保者在名單上嗎？** 這張憑證是誰簽的？簽它的又是誰？一路往上，最後是否抵達名單上的某一家？
+2. **名稱對嗎？** 我要連的網址，有沒有寫在憑證的適用名稱裡？
+3. **還在期限內嗎？** 現在的時間介於憑證的開始與到期日之間嗎？
+4. **用途對嗎？** 這張憑證是不是發給網站使用的？
+
+任何一項失敗，瀏覽器就會中斷連線並顯示警告。自己產生的憑證（**自簽憑證**），通常卡在第一項。
+
+這裡出現的幾個名詞：
+
+- 擔保者叫做**憑證機構**（Certificate Authority，**CA**），例如 Let's Encrypt。
+- 瀏覽器手上的名單叫做 **trust store**。
+- 憑證裡的適用名稱欄位叫做 **SAN**（Subject Alternative Name）。
+
+切換條件，看看哪一項會先失敗：
+
+<Concept kind="trust" />
+
+## 為什麼 Let's Encrypt 的憑證不用另外安裝？
+
+因為你的憑證可以一路追溯到一個**早就在名單上**的擔保者：
+
+```mermaid
+flowchart LR
+  S["你的網站憑證"] -->|"由誰簽？"| I["Let's Encrypt<br/>日常簽發用"]
+  I -->|"由誰簽？"| R["ISRG Root X1<br/>已內建在名單中 ✓"]
+```
+
+憑證有三種常見來源，差別只在「誰擔保」以及「客戶端要做什麼」：
+
+| | 自己簽（自簽） | 公司自己的 CA | 公開的 CA（Let's Encrypt） |
+| --- | --- | --- | --- |
+| 誰擔保 | 自己替自己擔保 | 公司 | 瀏覽器廠商認可的機構 |
+| 客戶端要做什麼 | **每換一次憑證**都要重新信任 | 安裝一次公司 CA，之後都不用動 | 什麼都不用做 |
+| 能用在哪些名稱 | 任何名稱 | 任何名稱，含內網名稱與 IP | 只限你能證明擁有的公開網域 |
+| 適合 | 一次性測試 | 內部網站、私有雲、設備 | 對外公開的網站 |
+
+公司內網的名稱（例如 `erp.corp.example.com`、`192.168.1.20`）拿不到公開 CA 的憑證，所以私有雲通常會走中間那一欄。詳見[公司如何自己簽發憑證？](/reference/private-ca/)
+
+<Aside type="note" title="驗證完全發生在客戶端">
+伺服器只負責送出憑證，它沒有辦法讓客戶端相信它。這是為什麼私有 CA 一定要有「把信任安裝到客戶端」這一步。
+</Aside>
+
+---
+
+以下內容依需要展開。
+
+<details>
+<summary>進一步理解：不同程式用不同的名單</summary>
+
+「瀏覽器可以、curl 不行」或「Chrome 可以、Firefox 不行」都是可能的，因為它們不一定看同一份 trust store：
+
+| 客戶端 | 使用的名單 | 怎麼加入公司 CA |
+| --- | --- | --- |
+| curl（Linux） | `/etc/ssl/certs/ca-certificates.crt` | 單次：`--cacert root.crt` |
+| Ubuntu 系統 | 同上，由 `ca-certificates` 套件維護 | 放進 `/usr/local/share/ca-certificates/` 後執行 `update-ca-certificates` |
+| Chrome / Edge | 作業系統的名單 | 作業系統的憑證管理員 |
+| Firefox | 自己的名單（NSS） | 設定 → 憑證 → 匯入 |
+| Node.js、Java、Python | 常自帶一份 | 各自的設定（例如 Node 的 `NODE_EXTRA_CA_CERTS`） |
+| Android App | 系統名單 + App 自帶 | 依 App 而定 |
+
+</details>
+
+<details>
+<summary>技術細節：一張憑證最重要的 6 個欄位</summary>
+
+```bash
+openssl x509 -in fullchain.pem -noout -text
+```
+
+```text
+Serial Number: 4f:1a:...                    ← 每張憑證唯一，換發後一定不同
+Issuer: CN = R11                            ← 誰簽的（自簽時 = Subject）
+Validity
+    Not Before: Dec 16 03:00:00 2026 GMT
+    Not After : Mar 16 03:00:00 2027 GMT    ← 到期時間
+Subject: CN = blog.example.com              ← 這張憑證是誰（瀏覽器已不看 CN）
+X509v3 Basic Constraints: critical
+    CA:FALSE                                ← 不能拿來簽別人
+X509v3 Extended Key Usage:
+    TLS Web Server Authentication           ← 只能當網站憑證
+X509v3 Subject Alternative Name:
+    DNS:blog.example.com                    ← 名稱檢查真正看的地方
+```
+
+**Fingerprint**（指紋）不是欄位，而是整張憑證的雜湊值，用來判斷「線上這張和檔案裡那張是不是同一張」：
+
+```bash
+openssl x509 -in fullchain.pem -noout -fingerprint -sha256
+```
+
+伺服器送出的通常是「網站憑證 + 中繼」兩張，**不送根**，因為客戶端本來就有：
+
+```bash
+openssl s_client -connect letsencrypt.org:443 -servername letsencrypt.org -showcerts </dev/null 2>/dev/null \
+  | grep -E '^ *[0-9] s:|^ *i:'
+```
+
+</details>
+
+<details>
+<summary>遇到錯誤訊息時</summary>
+
+每種失敗在 curl、Node.js 與瀏覽器裡的錯誤訊息都不同。對照表與排查順序見[常見錯誤與排查](/reference/troubleshooting/#錯誤訊息對照)。
+
+</details>
+
+<details>
+<summary>用本 Repository 的實驗環境驗證</summary>
+
+先執行 `./lab self` 切到自簽模式（環境說明見[參考實作與 Source Code](/reference/lab/)），再試四種組合：
+
+```bash
+R="--resolve web.lab.test:8443:127.0.0.1 --resolve wrong.lab.test:8443:127.0.0.1"
+SELF=runtime/pki/self/fullchain.pem
+
+curl -s $R https://web.lab.test:8443/api/connection                    # ① 系統名單
+curl -s $R --cacert $SELF https://web.lab.test:8443/api/connection     # ② 明確信任這張
+curl -s $R --cacert $SELF https://wrong.lab.test:8443/api/connection   # ③ 信任對、名稱錯
+curl -s $R https://wrong.lab.test:8443/api/connection                  # ④ 兩個都錯
+```
+
+| # | 擔保者 | 名稱 | 預期 |
+| --- | --- | --- | --- |
+| ① | × | ✓ | `self-signed certificate` |
+| ② | ✓ | ✓ | 成功 |
+| ③ | ✓ | × | `no alternative certificate subject name matches` |
+| ④ | × | × | 先報擔保者錯誤（檢查順序在名稱之前） |
+
+模擬過期而不改系統時間：
+
+```bash
+openssl verify -attime $(date -d '+8 days' +%s) -CAfile $SELF $SELF   # certificate has expired
+```
+
+期限檢查用的是**客戶端**的時鐘。現場設備時間錯誤，是常見的「憑證明明沒過期卻失敗」原因。
+
+</details>
+
+## 延伸閱讀
+
+- [Let's Encrypt：Chain of Trust](https://letsencrypt.org/certificates/)：Let's Encrypt 實際的根與中繼憑證。
+- [crt.sh](https://crt.sh/)：公開 CA 簽發的憑證都會被公開記錄，可以查到你網域的所有憑證。
+- [公司如何自己簽發憑證？](/reference/private-ca/)

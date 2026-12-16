@@ -1,0 +1,227 @@
+---
+title: Let's Encrypt 是怎麼自動幫網站更新憑證的？
+description: 憑證一定會到期。從人工換發與自動換發的差別開始，理解主機如何自己申請、證明身分並換上新憑證。
+---
+import { Aside } from '@astrojs/starlight/components';
+import Concept from '../../../components/Concept.astro';
+
+<div class="lab-scenario-meta"><span><strong>理解背後的原理</strong></span><span>適合正在進行 [情境 01](/learn/01-public-blog/)、[情境 04](/learn/04-scale-out/) 的讀者</span></div>
+
+你在情境 01 替部落格取得的 Let's Encrypt 憑證，有效期只有 90 天。但你可能從來沒有手動換過它：Certbot 或 Caddy 在背景默默處理掉了。
+
+到了情境 04，公司有 20 台主機，憑證由公司自己的 CA 簽發。這一次，沒有人替你處理。
+
+## 原本：工程師自己處理每一次換發
+
+```mermaid
+flowchart LR
+  E["工程師"] --> A["產生申請"] --> B["找 CA 簽發"] --> C["複製到主機"] --> D["重新載入服務"]
+```
+<p class="lab-figcap">每台主機、每次到期都要做一遍。20 台主機、每 90 天一輪。</p>
+
+這個流程真正的問題不是麻煩，而是：
+
+- **一定會忘。** 憑證過期是最常見的 HTTPS 事故，比被駭常見得多。
+- **簽發金鑰要交給執行的人。** 每多一個人會操作，就多一個可能外洩的地方。
+- **CA 不知道申請者是誰。** 手動流程裡，CA 會簽你要求的任何名稱。
+
+## 後來：讓主機自己申請與更新
+
+```mermaid
+flowchart LR
+  H["主機上的小程式<br/>定時檢查"] -->|"快到期了，申請新的"| CA["CA"]
+  CA -->|"請證明你管理這個網域"| H
+  H -->|"證明完成"| CA
+  CA -->|"新憑證"| H
+  H --> R["自動換上並重新載入"]
+```
+<p class="lab-figcap">工程師只在一開始設定一次。之後由主機自己完成整個流程。</p>
+
+理解這個差異後，再看名詞：
+
+- 主機和 CA 之間這套「申請、證明、取得」的對話規則，叫做 **ACME**。Let's Encrypt 為了讓全世界的網站都能自動換發而設計了它，後來成為公開標準。
+- 主機上負責對話的小程式叫做 **ACME client**，最常見的是 **Certbot**；Caddy、Traefik 則把它內建在 Proxy 裡。
+- 另一端的 CA 可以是 Let's Encrypt，也可以是公司自己架設、支援 ACME 的 CA，例如 Smallstep 的 **step-ca**。也就是說，你可以在內網擁有「自己的 Let's Encrypt」。
+
+## CA 怎麼確認「你真的管理這個網域」？
+
+CA 不會相信你說的話，它會要你**做一件只有網域管理者做得到的事**：
+
+1. CA 給主機一串隨機的驗證碼。
+2. 主機把驗證碼放在自己網站上的固定位置：`http://你的網域/.well-known/acme-challenge/…`
+3. CA 自己連過去看。看得到，就證明你控制這個網域背後的伺服器。
+
+這個驗證方式叫做 **HTTP-01**，所以它一定要用 port 80，而且 CA 必須連得到你的主機。如果主機在防火牆後面、或要申請 `*.example.com` 這種萬用憑證，可以改用 **DNS-01**：把驗證碼放進網域的 DNS 紀錄。
+
+## 「換發成功了」，網站卻還是舊憑證？
+
+自動換發其實有四個角色，任何一個沒接好，都會出現「明明換發成功，網站卻過期」：
+
+| 角色 | 做什麼 | 例子 |
+| --- | --- | --- |
+| 簽發者 | 驗證申請、簽發憑證 | Let's Encrypt、step-ca |
+| 申請者 | 定時檢查、申請、保存新憑證 | Certbot、acme.sh |
+| 安裝者 | 把新憑證放到服務讀得到的位置 | Certbot 的 `--deploy-hook`、你的腳本 |
+| 使用者 | 實際用憑證提供 HTTPS | Nginx（要重新載入才會用新的） |
+
+Nginx Proxy Manager 把後三個角色合成一個按鈕，所以以前感覺不到它們存在。
+
+<Aside type="caution" title="驗收看線上，不是看檔案">
+確認換發成功，要看伺服器**實際送出**的憑證（`openssl s_client`），不是看磁碟上的檔案。檔案換了但服務沒重新載入，是最常見的漏接。
+</Aside>
+
+## CA 停機，網站會跟著壞嗎？
+
+不會立刻壞。瀏覽器驗證憑證時不需要聯絡 CA，所以已經發出去的憑證會繼續有效，直到到期。
+
+真正的風險是：**CA 停機的時間，超過憑證剩下的壽命**。憑證越短效，CA 能停機的時間就越短。拖動時間軸，關掉「CA 可連線」或「排程」看看：
+
+<Concept kind="renewal" />
+
+這也是[情境 06](/learn/06-delivery/) 裡「工廠斷網三週」要你重新思考憑證期限的原因。
+
+---
+
+以下內容依需要展開。
+
+<details>
+<summary>技術細節：ACME 一次申請的完整對話</summary>
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Certbot（申請者）
+  participant S as CA
+  participant N as 網站（:80）
+  C->>S: 建立帳號、申請 web.lab.test
+  S-->>C: 驗證碼（challenge token）
+  C->>N: 把驗證碼放到 /.well-known/acme-challenge/
+  C->>S: 準備好了
+  S->>N: 自己連過去取驗證碼
+  N-->>S: 驗證碼正確
+  C->>S: 送出申請書（CSR）
+  S-->>C: 憑證（網站 + 中繼）
+  Note over C,N: 安裝者：複製憑證 → nginx -t → reload
+```
+
+規格：[RFC 8555](https://www.rfc-editor.org/rfc/rfc8555)。
+
+</details>
+
+<details>
+<summary>技術細節：Certbot 什麼時候會換發？</summary>
+
+Certbot 4.0 起，`certbot renew` 在剩餘壽命少於 **1/3** 時換發；壽命 ≤ 10 天的憑證則在剩 **1/2** 時換發（舊版固定是到期前 30 天）。如果 CA 支援 ARI（ACME Renewal Information），會優先採用 CA 建議的時間。
+
+所以排程可以**每天跑很多次**：還沒到時間的話，Certbot 什麼都不做。不帶 `--force-renewal` 時會顯示 `not yet due for renewal`。`--force-renewal` 只用於實驗，不要放進排程。
+
+公開 CA 的憑證壽命正在逐年縮短，內部也越來越常使用 24 小時的短效憑證。這讓「完全自動化」從加分項變成必要條件。
+
+</details>
+
+<details>
+<summary>實作參考：Certbot 搭配 Nginx</summary>
+
+```bash
+# 用 webroot：Certbot 不改 Nginx 設定，只把驗證碼寫進共用目錄
+certbot certonly --webroot -w /var/www/acme -d blog.example.com \
+  --deploy-hook 'nginx -t && nginx -s reload'
+
+# 換發（放進 cron 或 systemd timer）
+certbot renew
+
+# 改用公司自己的 ACME CA（例如 step-ca）
+REQUESTS_CA_BUNDLE=/path/to/company-root.crt \
+certbot certonly --webroot -w /var/www/acme -d erp.corp.example.com \
+  --server https://ca.corp.example.com/acme/acme/directory
+```
+
+Nginx 要讓 port 80 回應驗證路徑：
+
+```nginx
+location ^~ /.well-known/acme-challenge/ { root /var/www/acme; }
+```
+
+`--deploy-hook` 就是「安裝者」：只有真的換發成功才會執行。
+
+</details>
+
+<details>
+<summary>用本 Repository 的實驗環境驗證（step-ca + Certbot）</summary>
+
+環境說明見[參考實作與 Source Code](/reference/lab/)。這裡的 step-ca 是和 OpenSSL 實驗**不同的另一套 Root**，可以直接比較用錯 Root 的結果。
+
+```bash
+./lab step-init         # 啟動 step-ca，取得它的 Root：runtime/trust/step-root.crt
+./lab private           # Certbot 用 HTTP-01 向 step-ca 申請，部署並 reload
+./lab inspect           # issuer 變成 step-ca；有效期約 24 小時
+
+R="--resolve web.lab.test:8443:127.0.0.1"
+curl $R --cacert runtime/trust/step-root.crt https://web.lab.test:8443/api/connection   # 成功
+curl $R --cacert runtime/pki/root/root.crt    https://web.lab.test:8443/api/connection   # 失敗：錯的 Root
+
+./lab renew-private             # not yet due for renewal
+./lab renew-private --force     # 強制換發；前後 ./lab inspect 的 fingerprint 應不同
+```
+
+**故意弄壞：**
+
+| 動作 | 預期 | 說明 |
+| --- | --- | --- |
+| `docker compose stop step-ca` 後 curl | 網站仍正常 | 驗證不需要聯絡 CA |
+| 同上，再 `./lab renew-private --force` | 換發失敗，線上仍是舊憑證 | `./lab step-init` 恢復 |
+| 直接 `docker compose run --rm -T certbot renew --force-renewal …` | 換發成功，但 `./lab inspect` 的 serial 沒變 | 沒有安裝與重新載入；`./lab renew-private` 補上 |
+
+**排程（選做）：**
+
+```text
+0 * * * * cd /ABSOLUTE/PATH/certificate-lab && /bin/bash ./lab renew-private >> runtime/renew.log 2>&1
+```
+
+實驗完記得移除，切換到其他實驗前尤其重要。
+
+完整指令紀錄：Repository 內的 `docs/03-private-acme.md`。
+
+</details>
+
+<details>
+<summary>用本 Repository 申請真正的公開憑證（GCP + Let's Encrypt）</summary>
+
+和私有 CA 的流程幾乎一樣，差別只在 CA 在 Internet 上，驗證從 Internet 進來。
+
+**需要：**一個你控制的網域、一台有公開 IP 的 VM、DNS A 記錄指向它、防火牆開 TCP 80 / 443。GCP 請先建立獨立 project 與預算告警。
+
+```bash
+# VM 上：.env 改成 LAB_BIND=0.0.0.0、HTTP_PORT=80、HTTPS_PORT=443
+./lab public YOUR.DOMAIN YOUR_EMAIL staging     # 先用 staging，不受次數限制
+./lab inspect 127.0.0.1:443 YOUR.DOMAIN
+./lab public YOUR.DOMAIN YOUR_EMAIL live
+curl https://YOUR.DOMAIN/api/connection          # 不需要任何 --cacert
+```
+
+- 只在練習公開憑證時開放 80 / 443。私有 CA 與 mTLS 實驗維持 `127.0.0.1`，用 SSH tunnel 存取。
+- 不要開放 step-ca 的 9000 或 API 的 3000。
+- 做完：`./lab down`，刪除 VM、磁碟、靜態 IP 與防火牆規則，確認帳單。
+
+完整指令紀錄：Repository 內的 `docs/05-gcp-public.md`。
+
+</details>
+
+<details>
+<summary>深入研究：自己架 ACME CA 時要注意什麼</summary>
+
+- **Root 私鑰的位置：**step-ca 的 Docker 映像檔會在同一個 volume 產生 Root 與 Intermediate 私鑰，這不是真正的離線 Root。正式環境應在離線主機建立 Root，只把 Intermediate 交給 step-ca。Repository 的 `docs/03-private-acme.md` 有搬移 Root 私鑰的步驟。
+- **誰能申請什麼名稱：**預設任何能通過 HTTP-01 的名稱都會被簽發。正式環境要設定允許的網域清單。
+- **高可用與監控：**CA 停機超過換發窗口就會出事，需要健康檢查與到期告警。
+- **CA 換代：**從舊 CA 遷移到新 CA 時，客戶端要同時信任新舊 Root 一段時間。
+- [Smallstep：Configure ACME Clients](https://smallstep.com/docs/tutorials/acme-protocol-acme-clients/)
+- [Smallstep：Certificate Renewal Options](https://smallstep.com/docs/step-ca/renewal/)
+- [Smallstep：Production Considerations](https://smallstep.com/docs/step-ca/certificate-authority-server-production/)
+
+</details>
+
+## 延伸閱讀
+
+- [Let's Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/)：HTTP-01、DNS-01 各適合什麼情況。
+- [Certbot User Guide](https://eff-certbot.readthedocs.io/en/stable/using.html)：webroot、deploy hook 與換發設定。
+- [昨天還正常的 HTTPS 網站，今天為什麼打不開？](/reference/troubleshooting/)

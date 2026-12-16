@@ -1,0 +1,13 @@
+---
+// 瀏覽器警告頁的靜態示意，用在參考文章開頭，讓讀者從熟悉的畫面開始。
+interface Props { url: string; code: string; title?: string; text?: string }
+const { url, code, title = '你的連線不是私人連線', text = '瀏覽器無法確認這個網站的身分。' } = Astro.props;
+---
+<div class="lab-browser-warning" role="img" aria-label={`瀏覽器警告示意：${title}，${code}`}>
+  <div class="lab-urlbar"><span class="lab-urlbar-badge">⚠ 不安全</span><span>{url}</span></div>
+  <div class="lab-browser-warning-body">
+    <strong>{title}</strong>
+    <span>{text}</span>
+    <code>{code}</code>
+  </div>
+</div>

@@ -1,50 +1,80 @@
 ---
-title: 外部學習資源
-description: 依主題整理的官方文件。研究時優先讀這些，而不是二手教學。
+title: 官方文件與技術文章
+description: 依你正在研究的問題整理的閱讀順序。每篇說明什麼時候讀、讀完能理解什麼。
 ---
+import ReadingPath from '../../../components/ReadingPath.astro';
 
-優先閱讀官方文件與規格。Smallstep 的教材特別適合這個專案：除了工具操作，也涵蓋 Docker 部署、私有 ACME、換發與正式環境的維運考量。
+<div class="lab-scenario-meta"><span><strong>延伸研究</strong></span><span>研究時優先讀官方文件，而不是二手教學。不需要全部讀完，從你眼前的問題開始</span></div>
 
-## Reverse Proxy 與 HTTPS
+每篇資料都標示了層次：
 
-- [Nginx：Configuring HTTPS servers](https://nginx.org/en/docs/http/configuring_https_servers.html)
-- [Nginx：How nginx processes a request](https://nginx.org/en/docs/http/request_processing.html)
-- [Nginx：Server names](https://nginx.org/en/docs/http/server_names.html)
-- [Nginx：ngx_http_ssl_module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html)
-- [Caddy：Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
-- [Traefik Documentation](https://doc.traefik.io/traefik/)
-- [Nginx Proxy Manager](https://nginxproxymanager.com/)
-- [Mozilla SSL Configuration Generator](https://ssl-config.mozilla.org/)
+- <span class="lab-pill" data-state="ok">入門</span>建立整體認識，適合剛遇到這個問題時。
+- <span class="lab-pill" data-state="warn">實作</span>動手時對照的設定與指令。
+- <span class="lab-pill" data-state="off">深入</span>查證細節、規格或正式環境考量，不是初學者的必讀文章。
 
-## 公有憑證與 ACME
+## 想讓網站用上 HTTPS？
 
-- [Let's Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/)
-- [Let's Encrypt：Rate Limits](https://letsencrypt.org/docs/rate-limits/)
-- [Let's Encrypt：Chain of Trust](https://letsencrypt.org/certificates/)
-- [Certbot User Guide](https://eff-certbot.readthedocs.io/en/stable/using.html)
-- [RFC 8555：ACME](https://www.rfc-editor.org/rfc/rfc8555)
-- [crt.sh：Certificate Transparency 查詢](https://crt.sh/)
+<ReadingPath items={[
+  { title: 'Caddy：Automatic HTTPS', href: 'https://caddyserver.com/docs/automatic-https', level: '入門', text: '先看一個「什麼都自動做」的 Proxy 替你做了哪些事：申請、換發、轉址。之後自己用 Nginx 時，就知道要補上哪些步驟。' },
+  { title: 'Nginx：Configuring HTTPS servers', href: 'https://nginx.org/en/docs/http/configuring_https_servers.html', level: '實作', text: '決定用 Nginx 時讀。ssl_certificate、憑證鏈與多個 HTTPS 網站共用一個 IP 的基本設定。' },
+  { title: 'Mozilla SSL Configuration Generator', href: 'https://ssl-config.mozilla.org/', level: '實作', text: '產生符合目前建議的 TLS 協定與加密套件設定，不必自己挑。' },
+  { title: 'Nginx：ngx_http_ssl_module', href: 'https://nginx.org/en/docs/http/ngx_http_ssl_module.html', level: '深入', text: '所有 ssl_ 指令的完整說明，包括設備憑證驗證（ssl_verify_client）與撤銷清單（ssl_crl）。' },
+]} />
 
-## 私有 CA（Smallstep）
+其他 Proxy：[Traefik Documentation](https://doc.traefik.io/traefik/)、[Nginx Proxy Manager](https://nginxproxymanager.com/)。
 
-- [Smallstep Tutorials](https://smallstep.com/docs/tutorials/)
-- [Run step-ca in Docker](https://smallstep.com/docs/tutorials/docker-tls-certificate-authority/)
-- [Configure ACME Clients](https://smallstep.com/docs/tutorials/acme-protocol-acme-clients/)
-- [Certificate Renewal Options](https://smallstep.com/docs/step-ca/renewal/)
-- [Production Considerations](https://smallstep.com/docs/step-ca/certificate-authority-server-production/)
+## 一台主機要放好幾個網站？
 
-## 設備模擬與 IoT
+<ReadingPath items={[
+  { title: 'Nginx：How nginx processes a request', href: 'https://nginx.org/en/docs/http/request_processing.html', level: '入門', text: '同一個 IP、好幾個網站時，Nginx 怎麼決定一個請求該交給誰。讀完能理解「預設網站」為什麼會接到不該接的請求。' },
+  { title: 'Nginx：Server names', href: 'https://nginx.org/en/docs/http/server_names.html', level: '實作', text: 'server_name 的比對規則：完整名稱、萬用字元、正規表示式的優先順序。' },
+]} />
 
-- [Docker Compose：`up --scale`](https://docs.docker.com/reference/cli/docker/compose/up/)
-- [Node-RED Documentation](https://nodered.org/docs/)
-- [Eclipse Mosquitto](https://mosquitto.org/) · [Mosquitto Documentation](https://mosquitto.org/documentation/)
-- [Google Cloud：Connected device architectures](https://cloud.google.com/architecture/connected-devices)
-- [Google Cloud：IoT backend security best practices](https://cloud.google.com/architecture/connected-devices/bps-running-iot-backend-securely)
+## 想知道憑證是怎麼取得的？
 
-## 規格
+<ReadingPath items={[
+  { title: "Let's Encrypt：Challenge Types", href: 'https://letsencrypt.org/docs/challenge-types/', level: '入門', text: 'CA 怎麼確認你管理一個網域。讀完能判斷該用 HTTP-01 還是 DNS-01，以及各自的限制。' },
+  { title: 'Certbot User Guide', href: 'https://eff-certbot.readthedocs.io/en/stable/using.html', level: '實作', text: '實際申請與換發時對照：webroot、standalone、deploy hook 與排程。' },
+  { title: "Let's Encrypt：Rate Limits", href: 'https://letsencrypt.org/docs/rate-limits/', level: '實作', text: '反覆測試前先讀，避免被暫時封鎖；並了解為什麼要先用 staging 環境。' },
+  { title: "Let's Encrypt：Chain of Trust", href: 'https://letsencrypt.org/certificates/', level: '深入', text: "Let's Encrypt 實際的根與中繼憑證，以及它們之間的關係。" },
+  { title: 'crt.sh：Certificate Transparency 查詢', href: 'https://crt.sh/', level: '深入', text: '查詢任何網域曾經被簽發過的公開憑證，包括你自己的。' },
+]} />
 
-- [RFC 5280：X.509 憑證與 CRL](https://www.rfc-editor.org/rfc/rfc5280)（Basic Constraints、Name Constraints、EKU）
+## 想建立自己的憑證簽發服務？
 
-## 自動化
+<ReadingPath items={[
+  { title: 'Smallstep Tutorials', href: 'https://smallstep.com/docs/tutorials/', level: '入門', text: '先了解有哪些實際應用情境，以及自己的問題適不適合使用私有 CA。建立整體認識。' },
+  { title: 'Run step-ca in Docker', href: 'https://smallstep.com/docs/tutorials/docker-tls-certificate-authority/', level: '實作', text: '當你決定自己運行憑證簽發服務時，研究如何用 Docker 建立環境。' },
+  { title: 'Configure ACME Clients', href: 'https://smallstep.com/docs/tutorials/acme-protocol-acme-clients/', level: '實作', text: '當你不想每次手動簽發與複製憑證時，研究如何讓主機自動申請。解決重複維護的問題。' },
+  { title: 'Certificate Renewal Options', href: 'https://smallstep.com/docs/step-ca/renewal/', level: '實作', text: '比較不同的換發方式，以及短效憑證怎麼搭配自動換發。' },
+  { title: 'Production Considerations', href: 'https://smallstep.com/docs/step-ca/certificate-authority-server-production/', level: '深入', text: '當實驗環境開始要長期運作時，再思考金鑰安全、備份及服務可用性。從實驗走向正式環境。' },
+]} />
 
-- [Ansible Documentation](https://docs.ansible.com/)
+站內先讀：[公司如何自己簽發憑證？](/reference/private-ca/)、[憑證到期了怎麼辦？](/reference/renewal/)
+
+## 想管理大量設備的身分？
+
+<ReadingPath items={[
+  { title: 'Docker Compose：up --scale', href: 'https://docs.docker.com/reference/cli/docker/compose/up/', level: '入門', text: '用同一份設備程式啟動多個實例，是最低成本的設備模擬方式。記得每個實例仍要有自己的身分。' },
+  { title: 'Node-RED Documentation', href: 'https://nodered.org/docs/', level: '入門', text: '不寫程式也能快速產生模擬感測器資料、定時上傳並觀察資料流。' },
+  { title: 'Eclipse Mosquitto', href: 'https://mosquitto.org/documentation/', level: '實作', text: '想研究 REST 以外的傳輸方式時，架一個 MQTT Broker，測試 TLS、客戶端憑證與 topic 存取權限。' },
+  { title: 'Google Cloud：Connected device architectures', href: 'https://cloud.google.com/architecture/connected-devices', level: '深入', text: '自己實作過一輪後，對照企業正式環境的設計：獨立 MQTT Broker、IoT Platform、Pub/Sub。' },
+  { title: 'Google Cloud：IoT backend security best practices', href: 'https://cloud.google.com/architecture/connected-devices/bps-running-iot-backend-securely', level: '深入', text: '設備身分、憑證輪替與後端安全的正式建議。' },
+]} />
+
+站內先讀：[伺服器怎麼知道是哪一台設備在上傳資料？](/reference/device-identity/)
+
+## 主機多到無法手動管理？
+
+<ReadingPath ordered={false} items={[
+  { title: 'Ansible Documentation', href: 'https://docs.ansible.com/', level: '實作', text: '把「登入每台主機、複製檔案、重新載入服務」寫成可重複執行的設定。適合情境 04 的憑證派發與盤點。' },
+]} />
+
+## 需要查證正式定義時
+
+這些是規格文件，篇幅長、用詞精確。遇到「到底是怎麼規定的」時再查，不需要從頭讀。
+
+<ReadingPath ordered={false} items={[
+  { title: 'RFC 8555：ACME', href: 'https://www.rfc-editor.org/rfc/rfc8555', level: '深入', text: '自動申請與換發憑證的完整協定。' },
+  { title: 'RFC 5280：X.509 憑證與 CRL', href: 'https://www.rfc-editor.org/rfc/rfc5280', level: '深入', text: 'Basic Constraints、Name Constraints、Key Usage 等欄位的正式定義。' },
+]} />

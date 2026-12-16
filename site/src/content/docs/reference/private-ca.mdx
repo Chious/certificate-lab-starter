@@ -1,0 +1,223 @@
+---
+title: 為什麼公司的內部網站需要另外安裝憑證？
+description: 有憑證，不代表別人相信你的憑證。從三個內部網站的警告頁開始，理解公司為什麼要有自己的憑證機構，以及為什麼要分成兩層。
+---
+import { Aside } from '@astrojs/starlight/components';
+import BrowserWarning from '../../../components/BrowserWarning.astro';
+import TrustToggle from '../../../components/TrustToggle.astro';
+import Concept from '../../../components/Concept.astro';
+
+<div class="lab-scenario-meta"><span><strong>理解背後的原理</strong></span><span>適合正在進行 [情境 03：建立公司私有雲](/learn/03-private-cloud/) 的讀者</span></div>
+
+假設你負責維護公司的三個內部網站：ERP、監控系統與文件網站。
+
+你已經讓三個網站都用上 HTTPS，但同事打開網站時，瀏覽器卻一直顯示安全性警告：
+
+<BrowserWarning url="https://erp.corp.example.com" code="NET::ERR_CERT_AUTHORITY_INVALID" />
+
+明明已經有 HTTPS，為什麼還會出現警告？
+
+## 有憑證，不代表別人相信你的憑證
+
+以前部署個人部落格時，你透過 Let's Encrypt 取得憑證。瀏覽器早就認識、也信任 Let's Encrypt，所以你不需要做任何額外設定。
+
+但內部網站的名稱（`erp.corp.example.com`）不存在於公開網路上，Let's Encrypt 這類公開的簽發機構不會、也無法替它擔保。於是公司改用**自己的簽發機構**，而員工的電腦並不認識它。
+
+瀏覽器的判斷很單純：這張憑證是誰擔保的？那個擔保者在我信任的名單上嗎？不在，就顯示警告。
+
+<TrustToggle />
+
+這就是公司建立自己的**憑證機構**（Certificate Authority，簡稱 **CA**）的目的之一：員工不必逐一信任每個網站，只需要信任**一個共同的簽發機構**。之後新增第四、第五個網站，或每個網站換發新憑證，員工的電腦都不用再動。
+
+```mermaid
+flowchart LR
+  E["員工電腦<br/>信任：公司 CA"] -->|"一次設定"| CA["公司 CA"]
+  CA -->|"擔保"| S1["ERP"]
+  CA -->|"擔保"| S2["監控系統"]
+  CA -->|"擔保"| S3["文件網站"]
+```
+<p class="lab-figcap">員工只需要信任一個對象。新網站、新憑證都由同一個 CA 擔保。</p>
+
+<Aside type="note" title="那自己產生一張憑證（自簽）不行嗎？">
+可以加密，但每一張都要讓每台電腦個別信任，而且**每換一次憑證，就要重新信任一次**。三個網站、五十台電腦，很快就無法維護。
+</Aside>
+
+## 那麼，為什麼還要分成兩層？
+
+公司 CA 簽發憑證時，用的是一把只有它持有的**簽發金鑰**。所有員工電腦都信任這把金鑰簽出來的東西。
+
+假設公司有 20 台主機需要憑證，每天都在簽發。如果每天都拿出最重要的那把金鑰來用，它就必須放在線上、有人能碰到。一旦外洩，攻擊者可以簽出任何網站的憑證，而**所有員工電腦都會相信**。補救的唯一方式，是到每一台電腦上重新設定信任。
+
+因此，我們通常把「最高信任來源」和「日常簽發工作」分開：
+
+```mermaid
+flowchart LR
+  R["最高信任來源<br/>平常鎖在保險箱"] -->|"很少使用：授權"| I["日常簽發者<br/>在線上工作"]
+  I -->|"每天簽發"| S["各網站與設備的憑證"]
+```
+<p class="lab-figcap">員工電腦信任的是最左邊那一個；實際簽發的是中間那一個。</p>
+
+日常簽發者的金鑰如果外洩，只要用保險箱裡的那把撤換它，員工電腦完全不用動。
+
+現在再看這兩個名詞，就比較容易理解它們存在的原因：
+
+- **Root CA（根憑證機構）**：最高信任來源。員工電腦信任的是它，它的私鑰平常離線保存。
+- **Intermediate CA（中繼憑證機構）**：被 Root 授權、負責日常簽發的那一個。
+
+## 員工的電腦要怎麼信任公司 CA？
+
+把 Root CA 的**公開憑證**（不是私鑰）安裝到每台電腦的「信任名單」裡。這份名單叫做 **trust store**，作業系統、瀏覽器、甚至程式語言可能各有一份。
+
+人數少時可以手動安裝；人數多時通常交給公司的裝置管理工具（例如 Windows 群組原則、MDM）或直接放進電腦的安裝映像檔。怎麼派發、派發給誰，是[情境 03](/learn/03-private-cloud/) 要你做的決定。
+
+---
+
+以下內容依需要展開。
+
+<details>
+<summary>進一步理解：Root CA 與 Intermediate CA 的分工</summary>
+
+| | Root CA | Intermediate CA |
+| --- | --- | --- |
+| 做什麼 | 只簽 Intermediate，一輩子簽幾次 | 每天簽網站與設備憑證 |
+| 私鑰在哪 | 簽完就離線（加密 USB、保險箱） | 線上，給簽發流程使用 |
+| 外洩的後果 | 所有客戶端都要換掉信任的 Root | 用 Root 撤換這個 Intermediate，客戶端不用動 |
+| 常見有效期 | 10–20 年 | 5–10 年 |
+
+憑證裡用兩個欄位限制「誰能簽發誰」：
+
+- **`CA:TRUE` / `CA:FALSE`**（Basic Constraints）：只有 `CA:TRUE` 的憑證可以簽別人。網站憑證一定是 `CA:FALSE`，所以拿到網站私鑰的人也無法自己簽憑證。
+- **`pathlen`**：Root 的 `pathlen:1` 表示底下最多再一層 CA；Intermediate 的 `pathlen:0` 表示它不能再授權別的 CA。
+
+伺服器連線時會送出「自己的憑證 + Intermediate」，這組合叫 **fullchain**。Root 不必送，因為客戶端本來就有。下面的模擬可以看到少送一張會發生什麼事：
+
+<Concept kind="chain" />
+
+</details>
+
+<details>
+<summary>技術細節：申請書（CSR）、名稱（SAN）與用途（Key Usage）</summary>
+
+網站向 CA 申請憑證的過程：
+
+```mermaid
+flowchart LR
+  A["網站產生私鑰<br/>（從不離開主機）"] --> B["寫申請書 CSR<br/>只含公鑰與名稱"]
+  B --> C["CA 檢查、加上名稱與用途<br/>用自己的私鑰簽名"]
+  C --> D["網站取得憑證<br/>與私鑰一起部署"]
+```
+
+- **CSR**（Certificate Signing Request）：申請書，只有公鑰，可以公開傳送。CA 從頭到尾都看不到網站的私鑰。「把私鑰寄給 CA 幫忙簽」是錯誤做法。
+- **SAN**（Subject Alternative Name）：憑證適用的名稱清單。瀏覽器比對名稱只看這裡，不看舊的 `CN` 欄位。內網用 IP 連線時，IP 也要放進 SAN。
+- **Key Usage / Extended Key Usage**：限制用途。網站憑證是 `serverAuth`，設備憑證是 `clientAuth`（見[設備身分](/reference/device-identity/)）。
+- SAN 與用途是 **CA 在簽發時決定**的，不是從 CSR 照抄。CSR 裡寫什麼，最終由 CA 決定要不要採用。
+
+常見檔案：
+
+| 檔案 | 內容 | 能公開嗎 |
+| --- | --- | --- |
+| `root.key` | Root 私鑰 | **最機密**，應離線 |
+| `root.crt` | Root 公開憑證，要派發給所有客戶端 | 可以 |
+| `ca.key` | Intermediate 私鑰，日常簽發用 | 機密 |
+| `request.csr` | 申請書 | 可以 |
+| `cert.pem` | 只有網站憑證 | 可以 |
+| `fullchain.pem` | 網站憑證 + Intermediate，伺服器設定用這個 | 可以 |
+| `privkey.pem` | 網站私鑰，只給 Proxy | 機密 |
+
+</details>
+
+<details>
+<summary>實作參考：OpenSSL 指令（摘自 scripts/pki.sh）</summary>
+
+```bash
+# 1. Root CA：私鑰加密保存，自簽 10 年
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -aes-256-cbc -out root.key
+openssl req -new -x509 -key root.key -sha256 -days 3650 -subj '/CN=Lab Root CA' \
+  -addext 'basicConstraints=critical,CA:TRUE,pathlen:1' \
+  -addext 'keyUsage=critical,keyCertSign,cRLSign' -out root.crt
+
+# 2. Intermediate：唯一一次用到 Root 私鑰
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out ca.key
+openssl req -new -key ca.key -subj '/CN=Lab Issuing CA' -out ca.csr
+openssl x509 -req -in ca.csr -CA root.crt -CAkey root.key \
+  -set_serial 0x$(openssl rand -hex 16) -days 1825 -sha256 \
+  -extfile issuing-ext.cnf -out ca.crt          # CA:TRUE, pathlen:0
+
+# 3. 網站憑證：SAN 與用途由 CA 端的設定檔決定
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out privkey.pem
+openssl req -new -key privkey.pem -subj "/CN=erp.corp.example.com" -out request.csr
+#   server-ext.cnf：
+#   basicConstraints=critical,CA:FALSE
+#   keyUsage=critical,digitalSignature,keyEncipherment
+#   extendedKeyUsage=serverAuth
+#   subjectAltName=DNS:erp.corp.example.com
+openssl x509 -req -in request.csr -CA ca.crt -CAkey ca.key \
+  -set_serial 0x$(openssl rand -hex 16) -days 90 -sha256 -extfile server-ext.cnf -out cert.pem
+cat cert.pem ca.crt > fullchain.pem             # 網站憑證在前、中繼在後，不含 Root
+
+# 4. 部署前確認：鏈正確、憑證與私鑰是一對
+openssl verify -purpose sslserver -CAfile root.crt -untrusted ca.crt cert.pem
+cmp <(openssl x509 -in cert.pem -pubkey -noout) <(openssl pkey -in privkey.pem -pubout) && echo "成對"
+```
+
+部署後先 `nginx -t` 再 reload。設定檢查失敗就不 reload，舊憑證會繼續服務。
+
+</details>
+
+<details>
+<summary>用本 Repository 的實驗環境驗證</summary>
+
+Repository 的 `./lab` 腳本把上面的流程包成指令，用 `web.lab.test` 當作內部網站。環境說明見[參考實作與 Source Code](/reference/lab/)。
+
+```bash
+./lab ca-init           # 建立 Root 與 Intermediate（會詢問 Root 私鑰密碼）
+./lab manual 7          # 簽發 7 天網站憑證並部署
+./lab inspect           # 看線上實際送出的憑證：issuer=CN=Lab Issuing CA
+
+# 只信任 Root 就夠了，Intermediate 由伺服器送出
+curl --resolve web.lab.test:8443:127.0.0.1 --cacert runtime/pki/root/root.crt \
+  https://web.lab.test:8443/api/connection
+```
+
+**換發時客戶端不用動：**再跑一次 `./lab manual 7`，`./lab inspect` 的 serial 與 fingerprint 會改變，但上面的 curl 不用改。
+
+**Root 私鑰離線演練：**
+
+```bash
+mkdir -p ~/offline-root && mv runtime/pki/root/root.key ~/offline-root/   # 模擬拔掉 USB
+./lab manual 7       # 仍然成功：日常簽發只需要 Intermediate
+mv ~/offline-root/root.key runtime/pki/root/                              # 實驗後放回
+```
+
+**故意弄壞：**
+
+| 動作 | 預期 | 說明 |
+| --- | --- | --- |
+| `--cacert runtime/pki/self/fullchain.pem`（錯的根） | `unable to get local issuer certificate` | 找不到簽發者 |
+| 把 `runtime/tls/fullchain.pem` 換成只有 `cert.pem` 後 reload | 同上，錯誤訊息一模一樣 | 缺中繼；用 `openssl s_client -showcerts` 數張數才分得出來。`./lab manual 7` 恢復 |
+| 用 `wrong.lab.test` 連線 | `no alternative certificate subject name matches` | 信任對、名稱錯，一樣失敗 |
+| 用網站憑證去簽另一張憑證，再 `openssl verify` | `invalid CA certificate` | `CA:FALSE` 的作用 |
+
+完整指令紀錄：Repository 內的 `docs/02-manual-ca.md`。
+
+</details>
+
+<details>
+<summary>深入研究：正式環境的安全考量</summary>
+
+- **Root 私鑰**：理想做法是在離線主機建立 Root、簽完 Intermediate 後就不再連網。要有備份，也要演練過能還原。
+- **Intermediate 私鑰**：本實驗環境沒有加密。正式環境要考慮密碼保護、檔案權限、硬體金鑰（HSM）與存取稽核。
+- **限制簽發範圍**：CA 預設能簽**任何名稱**，包括 `google.com`。用 Name Constraints 限制某個 CA 只能簽 `corp.example.com` 底下的名稱，在[情境 06](/learn/06-delivery/) 多客戶交付時特別重要。
+- **撤銷與換代**：憑證外洩時怎麼讓它失效？Intermediate 到期時怎麼平順換代？見[憑證到期了怎麼辦？](/reference/renewal/)與[設備身分](/reference/device-identity/)。
+- [Smallstep：Production Considerations](https://smallstep.com/docs/step-ca/certificate-authority-server-production/)
+- [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280)：Basic Constraints、Name Constraints、Key Usage 的正式定義。
+
+</details>
+
+## 如果你想自己實作
+
+可以從 OpenSSL 手動簽發開始，親手做一次上面的流程；也可以直接研究 Smallstep 的 `step-ca`，它把簽發、換發與存取控制做成一個服務。
+
+- [Smallstep Tutorials](https://smallstep.com/docs/tutorials/)：先看有哪些應用情境，判斷你的問題適不適合私有 CA。
+- [Run step-ca in Docker](https://smallstep.com/docs/tutorials/docker-tls-certificate-authority/)：決定自己架設時再讀。
+- 更多依問題整理的閱讀順序，見[官方文件與技術文章](/reference/resources/)。

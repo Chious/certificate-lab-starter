@@ -1,0 +1,39 @@
+---
+// 概念模擬：員工電腦是否信任公司的憑證機構，會同時決定三個內部網站能不能通過驗證。
+// 假設三張憑證都由同一個公司 CA 簽發，名稱、期限與憑證鏈都正確，唯一的變數是「信任」。
+const sites = [
+  { name: 'ERP', host: 'erp.corp.example.com' },
+  { name: '監控系統', host: 'monitor.corp.example.com' },
+  { name: '文件網站', host: 'docs.corp.example.com' },
+];
+---
+<lab-trust-toggle class="lab-panel" style="display:block">
+  <div class="lab-kicker">概念模擬 · 不會改動你的電腦</div>
+  <div class="lab-heading">試著改變員工電腦的信任設定</div>
+  <div class="lab-controls">
+    <label class="lab-check"><input type="checkbox" data-trusted /> 員工電腦已信任公司的憑證機構</label>
+  </div>
+  <table class="lab-inventory">
+    <thead><tr><th>網站</th><th>名稱</th><th>瀏覽器判斷</th></tr></thead>
+    <tbody>
+      {sites.map((s) => <tr><td>{s.name}</td><td><code>{s.host}</code></td><td><span class="lab-pill" data-state="fail" data-site>不信任簽發者</span></td></tr>)}
+    </tbody>
+  </table>
+  <p class="lab-muted">假設三個網站都由同一個公司憑證機構簽發，而且名稱、期限與憑證鏈都正確。</p>
+</lab-trust-toggle>
+<script>
+  class LabTrustToggle extends HTMLElement {
+    connectedCallback() {
+      const box = this.querySelector<HTMLInputElement>('[data-trusted]')!;
+      const update = () => {
+        for (const pill of this.querySelectorAll<HTMLElement>('[data-site]')) {
+          pill.dataset.state = box.checked ? 'ok' : 'fail';
+          pill.textContent = box.checked ? '安全連線' : '不信任簽發者';
+        }
+      };
+      box.addEventListener('change', update);
+      update();
+    }
+  }
+  customElements.define('lab-trust-toggle', LabTrustToggle);
+</script>

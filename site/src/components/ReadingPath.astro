@@ -1,0 +1,19 @@
+---
+// 外部資源的閱讀導覽：依建議順序列出，每篇說明「什麼時候讀、讀完能理解什麼、屬於哪個層次」。
+interface Item { title: string; href: string; text: string; level: '入門' | '實作' | '深入' }
+interface Props { items: Item[]; ordered?: boolean }
+const { items, ordered = true } = Astro.props;
+const levelState = { 入門: 'ok', 實作: 'warn', 深入: 'off' } as const;
+---
+<ol class:list={['lab-reading', { 'lab-reading-unordered': !ordered }]}>
+  {items.map((item, i) => (
+    <li>
+      {ordered && <span class="lab-reading-no">{String(i + 1).padStart(2, '0')}</span>}
+      <div>
+        <a href={item.href}>{item.title}</a>
+        <p>{item.text}</p>
+      </div>
+      <span class="lab-pill" data-state={levelState[item.level]}>{item.level}</span>
+    </li>
+  ))}
+</ol>

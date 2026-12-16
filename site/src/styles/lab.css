@@ -114,3 +114,26 @@
 .lab-panel .lab-events time { grid-row:span 2; align-self:center; font-variant-numeric:tabular-nums; color:var(--sl-color-gray-3); font-size:.8rem; }
 .lab-panel table.lab-inventory .num { font-variant-numeric:tabular-nums; text-align:right; }
 .lab-pill[data-state=off] { color:var(--sl-color-gray-3); }
+/* 技術參考：瀏覽器警告示意 */
+.lab-browser-warning { border:1px solid var(--sl-color-gray-5); border-radius:12px; padding:.9rem 1rem; margin:1rem 0; background:var(--sl-color-bg-nav); }
+.lab-browser-warning .lab-urlbar { margin:0 0 .8rem; }
+.lab-browser-warning-body { display:flex; flex-direction:column; gap:.3rem; padding:.2rem .3rem; }
+.lab-browser-warning-body strong { font-size:1.1rem; color:#d35b49; }
+.lab-browser-warning-body span { color:var(--sl-color-gray-2); font-size:.9rem; }
+.lab-browser-warning-body code { align-self:flex-start; font-size:.78rem; color:var(--sl-color-gray-3); }
+/* 技術參考：可展開區塊 */
+.sl-markdown-content details { border:1px solid var(--sl-color-gray-5); border-radius:10px; padding:.6rem 1rem; margin:.6rem 0; }
+.sl-markdown-content details[open] { padding-bottom:1rem; }
+.sl-markdown-content details > summary { cursor:pointer; font-weight:650; }
+.sl-markdown-content details[open] > summary { margin-bottom:.8rem; }
+.sl-markdown-content details .lab-panel { margin-top:1rem; }
+/* 技術參考：外部資源閱讀導覽 */
+.sl-markdown-content ol.lab-reading { list-style:none; padding:0; margin:1rem 0 1.5rem; display:grid; gap:.5rem; }
+.sl-markdown-content ol.lab-reading > li { margin:0; display:grid; grid-template-columns:auto 1fr auto; gap:.2rem .9rem; align-items:start; padding:.7rem .9rem; border:1px solid var(--sl-color-gray-5); border-radius:10px; }
+.sl-markdown-content ol.lab-reading-unordered > li { grid-template-columns:1fr auto; }
+.sl-markdown-content ol.lab-reading .lab-reading-no { font-weight:700; font-size:.85rem; color:var(--sl-color-accent); font-variant-numeric:tabular-nums; padding-top:.1rem; }
+.sl-markdown-content ol.lab-reading a { font-weight:650; }
+.sl-markdown-content ol.lab-reading p { margin:.2rem 0 0; font-size:.88rem; color:var(--sl-color-gray-2); }
+.sl-markdown-content ol.lab-reading .lab-pill { margin-top:.15rem; }
+@media(max-width:560px) { .sl-markdown-content ol.lab-reading > li { grid-template-columns:auto 1fr; } .sl-markdown-content ol.lab-reading > li > .lab-pill { grid-column:2; justify-self:start; } .sl-markdown-content ol.lab-reading-unordered > li > .lab-pill { grid-column:1; } }
+.sl-markdown-content li > .lab-pill:first-child { margin-inline-end:.45rem; }

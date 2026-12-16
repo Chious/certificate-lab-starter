@@ -1,0 +1,110 @@
+---
+title: 工具與指令速查
+description: 幾乎每個情境都用得到的診斷指令、檔案類型與名詞白話對照。
+---
+
+<div class="lab-scenario-meta"><span><strong>遇到問題時</strong></span><span>需要查指令或名詞時再來。排查順序見[常見錯誤與排查](/reference/troubleshooting/)</span></div>
+
+## 診斷指令
+
+這些指令只做觀察，不會改變任何東西。把 `HOST` 換成主機名稱。
+
+### 看伺服器實際送出的憑證
+
+```bash
+# 送了哪些憑證（數 0 s:、1 s: 有幾張）
+openssl s_client -connect HOST:443 -servername HOST -showcerts </dev/null 2>/dev/null \
+  | grep -E '^ *[0-9] s:|^ *i:'
+
+# 只看重點欄位：名稱、簽發者、期限、序號、指紋
+openssl s_client -connect HOST:443 -servername HOST </dev/null 2>/dev/null \
+  | openssl x509 -noout -subject -issuer -dates -serial -fingerprint -sha256 -ext subjectAltName
+
+# N 天內會不會到期（這裡是 14 天）
+openssl s_client -connect HOST:443 -servername HOST </dev/null 2>/dev/null \
+  | openssl x509 -noout -checkend $((14*24*3600))
+```
+
+`-servername` 告訴伺服器你要連哪個名稱。同一個 IP 上有多個網站時，少了它可能拿到別的網站的憑證。
+
+### 用指定的信任來源做完整驗證
+
+```bash
+# 名稱、期限、憑證鏈都會檢查；-v 可以看到握手過程
+curl -v --cacert root.crt https://HOST/
+
+# 不改 DNS，讓 curl 把名稱解析到指定 IP；名稱檢查照常
+curl --resolve HOST:443:10.0.0.5 --cacert root.crt https://HOST/
+
+# 以設備身分連線（mTLS）
+curl --cacert root.crt --cert device.crt --key device.key https://HOST/
+```
+
+不要用 `curl -k` 驗收：它會關閉所有檢查。
+
+### 讀本機的檔案
+
+```bash
+openssl x509 -in cert.pem -noout -text                          # 憑證全部內容
+openssl verify -CAfile root.crt -untrusted chain.pem cert.pem    # 離線驗證一張憑證
+openssl req -in request.csr -noout -text                         # 申請書內容
+openssl pkcs12 -in device.p12 -info -nokeys                      # P12 裡有哪些憑證
+
+# 憑證與私鑰是不是一對
+cmp <(openssl x509 -in cert.pem -pubkey -noout) <(openssl pkey -in privkey.pem -pubout) && echo "成對"
+```
+
+### 網路與名稱
+
+```bash
+nc -zv HOST 443        # port 連得到嗎
+dig +short HOST        # 名稱解析到哪個 IP
+```
+
+### 本 Repository 的實驗環境
+
+| 指令 | 做什麼 |
+| --- | --- |
+| `./lab inspect [HOST:PORT] [NAME]` | 線上憑證的期限、名稱、指紋（不做信任驗證） |
+| `./lab http` / `self` / `manual N` / `private` / `mtls` | 切換實驗目標的模式 |
+| `./lab stop-target` | 停掉實驗目標，學習網站不受影響 |
+
+完整說明見[參考實作與 Source Code](/reference/lab/)。
+
+## 檔案類型
+
+| 副檔名 / 名稱 | 內容 | 能公開嗎 |
+| --- | --- | --- |
+| `.key`、`privkey.pem` | 私鑰 | **不能** |
+| `.crt`、`cert.pem` | 一張憑證 | 可以 |
+| `fullchain.pem` | 網站憑證 + 中繼，伺服器設定用這個 | 可以 |
+| `.csr` | 申請書：公鑰 + 申請的名稱 | 可以 |
+| `.p12`、`.pfx` | 加密打包的私鑰 + 憑證鏈 | **不能** |
+| `root.crt` | Root CA 的公開憑證，要派發給客戶端 | 可以 |
+
+`.pem` 只代表「文字格式」，裡面可能是憑證、也可能是私鑰。打開看第一行：`BEGIN CERTIFICATE` 或 `BEGIN PRIVATE KEY`。
+
+## 名詞速查
+
+| 名詞 | 在情境裡負責什麼 | 出現在 | 詳見 |
+| --- | --- | --- | --- |
+| Reverse Proxy | 擋在服務前面的入口，依名稱或路徑轉發請求 | 01、02 | [HTTPS](/reference/https/) |
+| TLS termination | 入口負責解密，後端仍是 HTTP | 01、03 | [HTTPS](/reference/https/) |
+| CA（憑證機構） | 替憑證擔保的簽發者 | 01–06 | [信任](/reference/trust/) |
+| Trust store | 客戶端信任的 CA 名單；作業系統、瀏覽器、程式語言可能各有一份 | 03 | [信任](/reference/trust/) |
+| SAN | 憑證適用的名稱清單，名稱檢查真正看的地方 | 01、02 | [信任](/reference/trust/) |
+| SNI | 連線時客戶端說「我要連哪個名稱」，讓同一個 IP 上的入口挑對憑證 | 02 | [HTTPS](/reference/https/) |
+| Wildcard | `*.example.com`，只涵蓋一層子網域 | 02 | — |
+| Certificate Transparency | 公開 CA 簽發的憑證都會被公開記錄，任何人都查得到 | 02、03 | [信任](/reference/trust/) |
+| Root CA | 最高信任來源，私鑰應離線保存 | 03、06 | [私有 CA](/reference/private-ca/) |
+| Intermediate CA | 被 Root 授權、負責日常簽發 | 03 | [私有 CA](/reference/private-ca/) |
+| CSR | 申請書：公鑰 + 申請的名稱，不含私鑰 | 03 | [私有 CA](/reference/private-ca/) |
+| Fullchain | 網站憑證 + 中繼，通常不含 Root | 03 | [私有 CA](/reference/private-ca/) |
+| Fingerprint | 整張憑證的雜湊，用來判斷「是不是同一張」 | 04 | [信任](/reference/trust/) |
+| ACME | 主機自動向 CA 申請與換發憑證的規則 | 01、04 | [換發](/reference/renewal/) |
+| HTTP-01 / DNS-01 | CA 確認你管理網域的兩種方式 | 01、04 | [換發](/reference/renewal/) |
+| mTLS | 伺服器也驗證客戶端的憑證 | 05 | [設備身分](/reference/device-identity/) |
+| EKU | 憑證用途：`serverAuth` 網站、`clientAuth` 客戶端 | 05 | [設備身分](/reference/device-identity/) |
+| PKCS#12 / P12 | 加密打包私鑰與憑證鏈的單一檔案 | 05 | [設備身分](/reference/device-identity/) |
+| CRL / OCSP | 撤銷清單 / 線上撤銷查詢 | 05、06 | [設備身分](/reference/device-identity/) |
+| Name Constraints | 限制一個 CA 只能簽發特定網域 | 06 | [私有 CA](/reference/private-ca/) |

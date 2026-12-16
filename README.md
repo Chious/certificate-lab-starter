@@ -49,13 +49,13 @@ ssh -L 4321:127.0.0.1:4321 使用者@主機
 | 02 一台主機的多個服務 | <http://127.0.0.1:4321/learn/02-multi-service/> |
 | 03 建立公司私有雲 | <http://127.0.0.1:4321/learn/03-private-cloud/> |
 | 04 管理 20 台主機 | <http://127.0.0.1:4321/learn/04-scale-out/> |
-| 05 工廠設備與中央 Server | <http://127.0.0.1:4321/learn/05-edge-devices/> |
+| 05 建立你的第一座虛擬工廠 | <http://127.0.0.1:4321/learn/05-edge-devices/> |
 | 06 私有雲交付及維運 | <http://127.0.0.1:4321/learn/06-delivery/> |
 | 我的實作紀錄（格式說明） | <http://127.0.0.1:4321/journal/evolution/> |
-| 技術參考（概念、指令、參考實作） | <http://127.0.0.1:4321/reference/> |
-| 診斷工具：Observer（選用） | <http://127.0.0.1:4321/reference/observer/> |
+| 技術參考（原理、排查、延伸研究） | <http://127.0.0.1:4321/reference/> |
+| 連線觀察工具：Observer（選用） | <http://127.0.0.1:4321/reference/observer/> |
 
-網站分成三區：「學習專案」是六個情境；「我的實作紀錄」說明如何在自己的 Repository 記錄架構演進與決策（範本在 `notes/`）；「技術參考」收錄概念、診斷指令、原本的六章教材（參考實作）、`docs/*.md` 原始操作手冊與外部文件。舊網址（如 `/01-http/`、`/roadmap/`）會自動導向新位置。
+網站分成三區：「學習專案」是六個情境；「我的實作紀錄」說明如何在自己的 Repository 記錄架構演進與決策（範本在 `notes/`）；「技術參考」分成理解背後的原理（以問題為主的白話文章）、遇到問題時（排查、指令速查、Observer）與延伸研究（外部文件閱讀導覽、本 Repository 的參考實作）。`docs/*.md` 的完整操作手冊只保留在 Repository，不再匯入網站。舊網址（如 `/01-http/`、`/roadmap/`）會自動導向新位置。
 
 ### 4. 關閉與再次開啟
 
@@ -92,7 +92,7 @@ curl http://127.0.0.1:8080/api/health
 - `./lab portal`：建置網站、啟動獨立 Observer。修改教材後重跑此指令。
 - `./lab stop-target`：停掉實驗 proxy / api，教學網站仍可用；再執行相應 lab 指令恢復。
 - 網站進度及觀察到的指紋變化記在瀏覽器 localStorage，非實際 Git commit 或完整稽核記錄。情境紀錄與決策紀錄的範本是 `notes/TEMPLATE.md`、`notes/DECISION-TEMPLATE.md`。
-- 開發教材（選用，只有需要存檔即時預覽時；主機需有 Node.js 與 npm）：先執行 `./lab portal`，再 `cd site && npm install && npm run dev`；開 `http://127.0.0.1:4322`。Dev server 的 `/observer` 轉發到預設 portal 4321；若改 PORTAL_PORT 也需改 vite 設定。原始操作手冊在 `docs/`，建置/開發前由 sync script 匯入 `site/src/content/docs/reference/manuals/`，勿直接修改該生成目錄。
+- 開發教材（選用，只有需要存檔即時預覽時；主機需有 Node.js 與 npm）：先執行 `./lab portal`，再 `cd site && npm install && npm run dev`；開 `http://127.0.0.1:4322`。Dev server 的 `/observer` 轉發到預設 portal 4321；若改 PORTAL_PORT 也需改 vite 設定。完整操作手冊在 `docs/`，直接以檔案閱讀，網站不再匯入。
 - Observer 只讀公開憑證，固定對 Compose proxy 的 80/443 發送診斷與嚴格驗證請求，不能指定任意主機、不能控制 CA 或讀取私鑰；結果不是瀏覽器信任判斷。mTLS 成功情境仍由 curl 或獨立測試瀏覽器觀察。
 - GCP 私有實驗：SSH tunnel 另外加 `-L 4321:127.0.0.1:4321`。Portal 永遠綁定 loopback，不隨 LAB_BIND 改變。
 

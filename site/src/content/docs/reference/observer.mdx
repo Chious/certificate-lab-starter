@@ -1,23 +1,35 @@
 ---
-title: 診斷工具：Observer
-description: 選擇性的診斷工具，只能探測 Repository 內建的 Compose 實驗目標。
+title: 連線觀察工具（Observer）
+description: 選擇性的診斷工具：一次看到實驗目標的 HTTP、HTTPS 與憑證狀態。只能觀察 Repository 內建的實驗環境。
 ---
 import { Aside } from '@astrojs/starlight/components';
 import Observer from '../../../components/Observer.astro';
 
-<Aside type="note" title="這是選擇性工具">
-Observer 綁定在 Repository 內建的 Docker Compose 實驗環境（`./lab portal` 與 `./lab http` 等指令），固定探測其中的 proxy，**不能**探測你自己的 VM 或網域。在情境中，`curl` 與 `openssl` 才是主要工具，見[診斷指令](/reference/#診斷指令)。等你在[情境 04](/learn/04-scale-out/) 真的需要盤點多台主機時，可以參考它的做法，自己寫一個適合你環境的版本。
-</Aside>
+<div class="lab-scenario-meta"><span><strong>遇到問題時</strong></span><span>選擇性工具，只能搭配 Repository 內建的 Docker Compose 實驗環境使用</span></div>
 
-此頁由獨立 Observer 容器發起測試。即使實驗 Proxy 停止，也能繼續使用此頁。它不會讀取你的瀏覽器信任庫，也不會使用設備私鑰。
+## 能解決什麼問題？
+
+用 curl 和 openssl 排查時，常要來回下好幾個指令、換不同的信任來源，才拼得出全貌。Observer 把這些合成一個按鈕：從獨立的容器連到實驗目標，一次顯示 HTTP 結果、嚴格 HTTPS 驗證結果，以及伺服器實際送出的憑證。
+
+即使實驗目標壞掉、停機，這一頁也能繼續使用，所以適合拿來觀察「故意弄壞」之後的現象。
+
+## 能觀察什麼？
+
+- **HTTP / HTTPS：**實際對 `/api/connection` 發出請求的結果；HTTPS 會依你選的信任來源做完整驗證，失敗時顯示錯誤碼（對照見[錯誤訊息對照](/reference/troubleshooting/#錯誤訊息對照)）。
+- **線上憑證：**另開一次不驗證的連線，讀出伺服器送出的憑證鏈、期限與指紋。看得到憑證，**不代表**它被信任。
+- **換發紀錄：**每次按下探測，記錄看到的不同憑證指紋，用來確認換發後線上真的換成新憑證。
+
+## 有哪些限制？
+
+- **只能探測 Repository 內建的實驗目標**（`./lab http`、`./lab self` 等模式下的 proxy），不能探測你自己的 VM 或網域。在情境中，`curl` 與 `openssl` 才是主要工具，見[工具與指令速查](/reference/commands/)。
+- **不使用你的瀏覽器或作業系統的信任設定。**它用 Node.js 與你在頁面上選的 Root，結論可能和瀏覽器不同。
+- **沒有任何客戶端私鑰。**mTLS 模式下被拒絕是預期結果；合法設備請用 curl 測試，見[設備身分](/reference/device-identity/)。
+- **不會背景監控。**只在你按下探測時記錄。
+
+<Aside type="tip">
+到了[情境 04](/learn/04-scale-out/) 需要盤點多台主機時，可以參考它的做法，寫一個適合你自己環境的版本。原始碼在 Repository 的 `observer/observer.mjs`。
+</Aside>
 
 <Observer />
 
-## 如何解讀
-
-- HTTP / HTTPS：實際請求 `/api/connection` 的結果。
-- 線上憑證：另開診斷握手讀取伺服器提供的憑證資訊，不表示信任已通過。
-- 信任來源：只影響 Observer 的嚴格 HTTPS 請求，不修改 OS 或瀏覽器信任設定。
-- 換發紀錄：每次手動探測時，記錄觀察到的不同 leaf 指紋；不會背景監控。
-
-mTLS 實驗時，Observer 沒有客戶端憑證，遭拒是預期結果。合法設備請使用 [mTLS 參考實作](/reference/guided/05-mtls/) 的 curl 或匯入 P12 的獨立瀏覽器 profile 測試。實驗目標的 Web 顯示實際 request 的身份。
+使用前要先啟動實驗環境：`./lab portal`，再選一個模式，例如 `./lab self`。環境說明見[參考實作與 Source Code](/reference/lab/)。

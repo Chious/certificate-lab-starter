@@ -1,85 +1,32 @@
 ---
-title: 概念與工具
-description: 依「遇到的問題」查詢站內參考實作、操作手冊與官方文件。這裡是研究用的資料庫，不是另一套教學。
+title: 技術參考
+description: 在情境中卡住時再來。用白話解釋背後的原因，再指向動手研究需要的資料。
 ---
-import { Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-在情境中卡住時再來這裡。每個主題只寫在一個地方，情境頁面連過來，不重複。
+學習專案告訴你**遇到了什麼問題**。技術參考負責回答兩件事：
+
+- **為什麼會這樣？** 用白話與具體情境解釋背後的原理，技術名詞在需要時才出現。
+- **我要怎麼研究？** 指令、官方文件與 Repository 裡的參考實作。
+
+不需要從頭讀完。從你眼前的問題開始。
 
 ## 依問題查
 
-| 遇到的問題 | 站內參考 | 官方文件 |
-| --- | --- | --- |
-| HTTPS 應該在哪裡處理？ | [TLS termination](/reference/guided/01-http/) | [Nginx HTTPS Configuration](https://nginx.org/en/docs/http/configuring_https_servers.html) |
-| 瀏覽器為什麼不信任這張憑證？ | [客戶端的四項檢查](/reference/guided/02-trust/) | — |
-| 如何證明我擁有網域？ | [GCP 與 Let's Encrypt 手冊](/reference/manuals/05-gcp-public/) | [Let's Encrypt Challenge Types](https://letsencrypt.org/docs/challenge-types/) |
-| 一個 IP 怎麼放多個 HTTPS 網站？ | [實驗環境架構](/reference/guided/architecture/) | [Nginx Server names](https://nginx.org/en/docs/http/server_names.html) |
-| 怎麼建立自己的 CA？為什麼要兩層？ | [兩層私有 CA](/reference/guided/03-private-ca/) · [OpenSSL 手冊](/reference/manuals/02-manual-ca/) | [Smallstep Tutorials](https://smallstep.com/docs/tutorials/) |
-| 如何用 Docker 運行 CA？ | [step-ca 手冊](/reference/manuals/03-private-acme/) | [Run step-ca in Docker](https://smallstep.com/docs/tutorials/docker-tls-certificate-authority/) |
-| 如何整合既有的憑證工具？ | [自動換發](/reference/guided/04-acme/) | [Configure ACME Clients](https://smallstep.com/docs/tutorials/acme-protocol-acme-clients/) |
-| 如何管理憑證換發？ | [自動換發](/reference/guided/04-acme/) | [Certificate Renewal Options](https://smallstep.com/docs/step-ca/renewal/) |
-| 如何驗證客戶端憑證？ | [mTLS 與設備身分](/reference/guided/05-mtls/) · [mTLS 手冊](/reference/manuals/04-mtls/) | [Nginx SSL Module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html) |
-| 憑證出問題，從哪裡開始查？ | [故障排查決策樹](/reference/guided/06-operations/) | — |
-| 如何正式維運私有 CA？ | [維運與架構比較](/reference/guided/06-operations/) | [Production Considerations](https://smallstep.com/docs/step-ca/certificate-authority-server-production/) |
+| 你遇到的問題 | 先讀 |
+| --- | --- |
+| 後端只有 HTTP，網站怎麼會有 HTTPS？HTTPS 該在哪裡處理？ | [為什麼網站需要 HTTPS？](/reference/https/) |
+| 有憑證了，瀏覽器還是說不安全 | [瀏覽器為什麼相信一個網站？](/reference/trust/) |
+| 內部網站每個同事都要另外安裝憑證 | [公司如何自己簽發憑證？](/reference/private-ca/) |
+| 憑證快到期、或主機多到無法手動換發 | [憑證到期了怎麼辦？](/reference/renewal/) |
+| 中央 Server 不知道資料是哪台設備送的 | [如何確認是哪台設備在連線？](/reference/device-identity/) |
+| 昨天還正常，今天打不開 | [常見錯誤與排查](/reference/troubleshooting/) |
+| 忘了某個指令或名詞 | [工具與指令速查](/reference/commands/) |
+| 想找官方文件，不知道先讀哪篇 | [官方文件與技術文章](/reference/resources/) |
+| 想用現成的實驗環境重現某個現象 | [參考實作與 Source Code](/reference/lab/) |
 
-更多依情境分類的外部文件，見[外部學習資源](/reference/resources/)。
+## 每篇文章怎麼讀
 
-## 診斷指令
+- **直接顯示的部分**是白話解釋與小型圖表，讀完就能理解問題的來龍去脈。
+- **可展開的部分**是技術細節、設定片段、實驗步驟與正式環境的考量，需要時再打開。
 
-這幾個指令幾乎每個情境都用得到。它們只做觀察，不會改變任何東西。
-
-```bash
-# 某個服務實際提供的憑證（加 -showcerts 看整條鏈）
-openssl s_client -connect HOST:443 -servername HOST </dev/null
-
-# 只看重點欄位
-openssl s_client -connect HOST:443 -servername HOST </dev/null 2>/dev/null \
-  | openssl x509 -noout -subject -issuer -dates -serial -fingerprint -sha256 -ext subjectAltName
-
-# 讀本機的憑證檔
-openssl x509 -in cert.pem -noout -text
-
-# 用指定根憑證做完整驗證（名稱、期限、鏈都會檢查）
-curl --cacert root.crt https://HOST/
-
-# 不改 DNS，讓 curl 把名稱解析到指定 IP，SNI 與名稱檢查照常
-curl --resolve HOST:443:IP https://HOST/
-
-# 名稱解析到哪裡
-dig +short HOST
-```
-
-## 名詞速查
-
-| 名詞 | 白話 | 情境 |
-| --- | --- | --- |
-| Reverse Proxy | 擋在服務前面、依名稱或路徑轉發請求的入口 | 01、02 |
-| TLS termination | Proxy 負責解密，後端仍是 HTTP | 01、03 |
-| SNI | TLS 握手時客戶端告訴伺服器「我要連哪個名稱」，伺服器據此挑憑證 | 02 |
-| SAN | 憑證適用的 DNS 名稱或 IP，名稱檢查真正看的地方 | 01、02 |
-| Wildcard | `*.example.com`，只涵蓋一層子網域 | 02 |
-| Certificate Transparency | 公有 CA 簽發的憑證都會公開記錄，任何人都能查 | 02、03 |
-| Trust store | 客戶端預先信任的根憑證清單；OS、瀏覽器、語言 runtime 可能各有一份 | 03 |
-| Root CA | 信任起點；私鑰應離線保存 | 03、06 |
-| Intermediate CA | 被 Root 授權、日常簽發用的 CA | 03 |
-| CSR | 包含公鑰與申請資訊的申請書；不含私鑰 | 03 |
-| Fullchain | Leaf + Intermediate，通常不含 Root | 03 |
-| Fingerprint | 整張憑證的雜湊，用來判斷「是不是同一張」 | 04 |
-| ACME | 自動申請與換發憑證的協定（RFC 8555） | 01、04 |
-| HTTP-01 / DNS-01 | CA 透過 HTTP 檔案或 DNS TXT 紀錄確認你控制網域 | 01、03、04 |
-| mTLS | 伺服器與客戶端互相驗證憑證 | 05 |
-| EKU | `serverAuth` / `clientAuth`，限制憑證用途 | 05 |
-| PKCS#12 / P12 | 加密打包私鑰與憑證鏈的單一檔案 | 05 |
-| CRL / OCSP | 撤銷清單 / 線上撤銷查詢 | 05、06 |
-| Name Constraints | 限制一個 CA 只能簽發特定網域的憑證 | 06 |
-
-## 參考實作與工具
-
-<CardGrid>
-  <LinkCard title="參考實作（原六章）" description="同一套 Docker Compose 環境，逐步走完 HTTP、信任、私有 CA、ACME、mTLS 與維運。卡住時對照用。" href="/reference/guided/architecture/" />
-  <LinkCard title="診斷工具：Observer" description="選擇性工具，只能探測 Repository 內建的 Compose 實驗目標。" href="/reference/observer/" />
-</CardGrid>
-
-<Aside type="note">
-原本的六章教材、架構圖與指令都保留在參考實作中，沒有刪除。它們是一種可行的做法，不是唯一的答案。
-</Aside>
+文章只解釋原理，不替你決定架構。情境裡的選擇與理由，記在[我的實作紀錄](/journal/decisions/)。

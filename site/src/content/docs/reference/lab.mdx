@@ -1,0 +1,160 @@
+---
+title: 這個 Repository 裡的實驗環境是怎麼運作的？
+description: 參考實作與 Source Code：一套可以故意弄壞的 Docker Compose 環境，用來驗證各篇原理文章裡的現象。
+---
+import { Aside, FileTree } from '@astrojs/starlight/components';
+
+<div class="lab-scenario-meta"><span><strong>延伸研究</strong></span><span>選擇性：學習情境不要求使用這套環境，你可以用自己的 VM 與工具完成</span></div>
+
+這個 Repository 附了一套用 Docker Compose 組成的小型實驗環境。它是**一種可行的參考做法**，不是答案：當你在情境中卡住，想親眼看到「缺中繼會怎樣」「CA 停機會怎樣」時，可以在這裡安全地重現。
+
+每篇原理文章最後的「用本 Repository 的實驗環境驗證」，用的都是這套環境。
+
+## 它在模擬什麼？
+
+一個很小的網站：前面一個入口（Nginx），後面一個只會說 HTTP 的程式（Node API）。你透過 `./lab` 指令一次次替換入口的設定：沒有憑證、自簽、公司 CA、自動換發、要求設備憑證。
+
+```mermaid
+flowchart LR
+  U["你的電腦<br/>curl / 瀏覽器"] -->|":8080 / :8443"| P["實驗目標的入口<br/>Nginx"]
+  P -->|"HTTP"| A["被保護的程式<br/>Node API"]
+  L["./lab 指令"] -.->|"換設定、換憑證"| P
+```
+<p class="lab-figcap">程式本身從頭到尾不變，變的只有入口的設定與憑證。</p>
+
+## 為什麼學習網站和實驗目標要分開？
+
+實驗目標會被**故意弄壞**：換成過期憑證、拿掉中繼、強制 mTLS、甚至直接停掉。如果學習網站也掛在同一個入口上，一壞就看不到教材，也看不到失敗原因。
+
+所以有兩個入口：
+
+| | 學習網站 | 實驗目標 |
+| --- | --- | --- |
+| 網址 | `http://127.0.0.1:4321` | `127.0.0.1:8080`（HTTP）、`:8443`（HTTPS） |
+| 用途 | 閱讀、使用 [Observer](/reference/observer/) | 你要動手改、要弄壞的東西 |
+| 會壞嗎 | 不會：永遠是 HTTP、只綁本機 | 會，這是目的 |
+
+## 指令與對應的文章
+
+| 指令 | 模式 | 相關文章 | 完整指令紀錄 |
+| --- | --- | --- | --- |
+| `./lab portal` | 啟動學習網站與 Observer（只需一次） | — | — |
+| `./lab http` | 只有 HTTP | [HTTPS](/reference/https/) | `docs/01-http-self.md` |
+| `./lab self` | 自簽憑證 | [HTTPS](/reference/https/)、[信任](/reference/trust/) | `docs/01-http-self.md` |
+| `./lab ca-init`、`./lab manual N` | OpenSSL 兩層 CA | [私有 CA](/reference/private-ca/) | `docs/02-manual-ca.md` |
+| `./lab step-init`、`./lab private`、`./lab renew-private` | step-ca + Certbot 自動換發 | [換發](/reference/renewal/) | `docs/03-private-acme.md` |
+| `./lab client NAME`、`./lab mtls`、`./lab p12 NAME` | 設備憑證與 mTLS | [設備身分](/reference/device-identity/) | `docs/04-mtls.md` |
+| `./lab public DOMAIN EMAIL staging\|live` | GCP 上的 Let's Encrypt | [換發](/reference/renewal/) | `docs/05-gcp-public.md` |
+| `./lab inspect`、`./lab stop-target` | 觀察、停止實驗目標 | [排查](/reference/troubleshooting/) | — |
+
+`docs/` 裡的操作手冊是每個模式的完整指令紀錄，保留在 Repository 中，需要時直接打開檔案閱讀。
+
+```bash
+cp -n .env.example .env
+./lab portal         # 開 http://127.0.0.1:4321
+./lab http           # 選一個模式開始
+```
+
+---
+
+以下內容依需要展開。
+
+<details>
+<summary>完整架構：所有服務與網路</summary>
+
+```mermaid
+flowchart TB
+  subgraph HOST["你的電腦（host）"]
+    B["瀏覽器 / curl"]
+    LAB["./lab 腳本<br/>scripts/pki.sh<br/>runtime/ 憑證與私鑰"]
+  end
+  subgraph LEARN["Docker network: learning"]
+    PORTAL["portal<br/>學習網站 :4321"]
+    OBS["observer<br/>連線觀察"]
+  end
+  subgraph LABNET["Docker network: lab"]
+    PROXY["proxy = web.lab.test<br/>Nginx :8080 / :8443"]
+    API["api<br/>Node（無 host port）"]
+    CA["step-ca = ca.lab.test<br/>:9000（自動換發）"]
+    CB["certbot<br/>一次性容器"]
+  end
+  B --> PORTAL
+  PORTAL --> OBS
+  OBS --> PROXY
+  B --> PROXY
+  PROXY -- "HTTP" --> API
+  CB -- "ACME" --> CA
+  CA -- "HTTP-01 驗證" --> PROXY
+  LAB -- "複製憑證 + reload" --> PROXY
+  LAB -. "只匯出公開 Root" .-> OBS
+```
+<p class="lab-figcap">實線是網路連線；虛線是檔案傳遞。observer 同時接上兩個網路，是唯一能從學習網站碰到實驗目標的元件。</p>
+
+</details>
+
+<details>
+<summary>一個 HTTPS 請求的完整旅程</summary>
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as curl / 瀏覽器
+  participant N as Nginx（proxy）
+  participant A as Node API
+  C->>N: 連到 :8443，說要連 web.lab.test
+  N-->>C: 憑證鏈（fullchain.pem）
+  Note over C: 驗證：簽發者 → 名稱 → 期限
+  C->>N: 加密的 GET /api/connection
+  Note over N: 用 privkey.pem 解密
+  N->>A: HTTP GET /api/connection<br/>X-Lab-Protocol: https
+  A-->>N: JSON
+  N-->>C: 加密後回傳
+```
+
+API 沒有任何憑證或私鑰。它知道外面是 HTTPS，完全是因為 Nginx 在 `nginx/routes.conf` 加上了 `X-Lab-*` header，所以 `compose.yaml` 中的 `api` 刻意沒有 host port。
+
+</details>
+
+<details>
+<summary>Repository 地圖</summary>
+
+<FileTree>
+- lab 所有操作的入口，先讀這支
+- compose.yaml 服務、網路、volume
+- .env.example 埠號與綁定位址
+- nginx/
+  - http.conf 只有 :80
+  - tls.conf :80 + :443
+  - mtls.conf :443 要求客戶端憑證，:80 回 403
+  - routes.conf 共用路由與 X-Lab-* header
+- scripts/
+  - pki.sh 所有 OpenSSL 指令都在這
+- server/
+  - server.mjs 被保護的 Demo API
+- observer/
+  - observer.mjs 連線觀察服務
+- portal/ 學習網站的 Nginx
+- web/ 實驗目標的靜態頁
+- site/ 這個學習網站（Astro + Starlight）
+- docs/ 各模式的完整操作手冊
+- notes/
+  - TEMPLATE.md 實驗紀錄範本
+- runtime/ **Git 忽略**：私鑰、憑證、ACME 狀態
+</FileTree>
+
+</details>
+
+<details>
+<summary>安全邊界</summary>
+
+- 所有私鑰只存在 `runtime/`（與 step-ca 的 Docker volume），已在 `.gitignore`。
+- Observer 只掛載 `runtime/observer-trust/`，裡面**只有公開 Root**，永遠拿不到私鑰。
+- step-ca 的 9000 與 API 的 3000 都沒有 host port，只能在 Docker 網路內存取。
+- 預設 `LAB_BIND=127.0.0.1`。只有練習公開 Let's Encrypt 憑證時才改成 `0.0.0.0`。
+- OpenSSL 實驗與 step-ca 實驗是**兩套獨立的 Root**，這是刻意的：可以拿一套的 Root 去驗另一套的網站，親眼看到失敗。
+
+</details>
+
+<Aside type="caution">
+提交實驗紀錄前，用 `git diff --cached --name-only` 確認沒有 `runtime/`、`.env`、`*.key`、`*.pem`、`*.p12` 被加入。
+</Aside>

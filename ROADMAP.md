@@ -8,7 +8,7 @@
 | 02 一台主機的多個服務 | 單一 VM · 多個應用程式 | 統一入口、名稱與隔離 | Virtual Host、SNI、憑證共用、服務隔離 |
 | 03 建立公司私有雲 | 多台 VM · 內部網路 | 內部名稱、HTTPS 與信任 | Private DNS、私有 CA、信任派發、網路隔離 |
 | 04 管理 20 台主機 | 多服務 · 自動化維運 | 統一簽發、派發、換發與監控 | step-ca、ACME、Ansible、憑證盤點 |
-| 05 工廠設備與中央 Server | 中央 Server · 多台 Edge | 設備識別與停用 | API Key、mTLS、設備註冊與撤銷 |
+| 05 建立你的第一座虛擬工廠 | 兩台 VM · 數十台虛擬設備 | 設備識別、離線補傳與停用 | REST / MQTT、mTLS、離線補傳、設備註冊與撤銷 |
 | 06 私有雲交付及維運 | 多客戶 · 離線 · 長期 | 可持續維護的架構 | PKI 選型、信任隔離、備份、故障復原 |
 
 每個情境的紀錄放在 `notes/scenarios/`，決策放在 `notes/decisions/`（範本：`notes/TEMPLATE.md`、`notes/DECISION-TEMPLATE.md`）。情境驗收通過時可自行打 tag，例如 `scenario-03`。
