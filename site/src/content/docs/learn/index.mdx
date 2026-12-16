@@ -10,11 +10,9 @@ import { scenarios } from '../../../data/scenarios';
 
 ## 規模如何長大
 
-```mermaid
-flowchart LR
-  S1["01<br/>一台 VM<br/>一個網站"] --> S2["02<br/>一台 VM<br/>多個服務"] --> S3["03<br/>多台 VM<br/>內部網路"]
-  S3 --> S4["04<br/>20 台主機<br/>自動化"] --> S5["05<br/>中央 + Edge<br/>設備身分"] --> S6["06<br/>多客戶<br/>長期維運"]
-```
+<ol class="lab-steps">
+  {scenarios.map((s) => <li><a href={`/learn/${s.slug}/`}><span class="lab-steps-no">{s.no}</span><strong>{s.title}</strong><small>{s.scale}</small></a></li>)}
+</ol>
 
 <table>
   <thead><tr><th>情境</th><th>規模</th><th>要解決的問題</th><th>研究方向</th></tr></thead>

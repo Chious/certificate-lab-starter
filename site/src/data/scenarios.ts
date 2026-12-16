@@ -11,7 +11,7 @@ export interface Scenario {
 export const scenarios: Scenario[] = [
   { no: '01', slug: '01-public-blog', title: '部署自己的部落格', scale: '單一 VM · 公開網路',
     problem: '把 Astro 部落格放上 VM，讓別人能用網域、安全地瀏覽。',
-    research: 'DNS、Reverse Proxy、Let’s Encrypt' },
+    research: "DNS、Reverse Proxy、Let's Encrypt" },
   { no: '02', slug: '02-multi-service', title: '一台主機的多個服務', scale: '單一 VM · 多個應用程式',
     problem: '部落格旁邊多了 API、文件站與管理後台，入口該怎麼統一？',
     research: 'Virtual Host、SNI、憑證共用、服務隔離' },

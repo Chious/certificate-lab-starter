@@ -5,7 +5,7 @@ description: 把 Astro 部落格部署到一台 VM，解決公開存取、網域
 import { Aside } from '@astrojs/starlight/components';
 import Incident from '../../../components/Incident.astro';
 
-<div class="lab-scenario-meta"><span><strong>規模</strong> 單一 VM · 公開網路</span><span><strong>研究方向</strong> DNS、Reverse Proxy、Let’s Encrypt</span></div>
+<div class="lab-scenario-meta"><span><strong>規模</strong> 單一 VM · 公開網路</span><span><strong>研究方向</strong> DNS、Reverse Proxy、Let's Encrypt</span></div>
 
 ## 背景
 
@@ -43,7 +43,7 @@ flowchart LR
 ### 你需要研究什麼？
 
 - HTTPS 應該由應用程式處理，還是交給前面的 Reverse Proxy？差別在哪？
-- 瀏覽器憑什麼相信你的憑證？Let’s Encrypt 怎麼確認你真的擁有這個網域？
+- 瀏覽器憑什麼相信你的憑證？Let's Encrypt 怎麼確認你真的擁有這個網域？
 - 憑證多久到期？到期後**誰**負責更換？更換後服務要不要重啟？
 - HTTP 的 :80 還需要開著嗎？為什麼很多教學仍然保留它？
 
@@ -85,13 +85,13 @@ ssl_certificate_key privkey.pem;
 
 ## 參考資料
 
-**站內：**[TLS termination 與 Reverse Proxy](/reference/guided/01-http/) · [客戶端如何決定信任](/reference/guided/02-trust/) · [GCP 與 Let’s Encrypt 操作手冊](/reference/manuals/05-gcp-public/)
+**站內：**[TLS termination 與 Reverse Proxy](/reference/guided/01-http/) · [客戶端如何決定信任](/reference/guided/02-trust/) · [GCP 與 Let's Encrypt 操作手冊](/reference/manuals/05-gcp-public/)
 
 **外部：**
 
 - [Nginx：Configuring HTTPS servers](https://nginx.org/en/docs/http/configuring_https_servers.html)
-- [Let’s Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/)
-- [Let’s Encrypt：Rate Limits](https://letsencrypt.org/docs/rate-limits/)（測試時先用 staging）
+- [Let's Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/)
+- [Let's Encrypt：Rate Limits](https://letsencrypt.org/docs/rate-limits/)（測試時先用 staging）
 - [Caddy：Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
 - [Nginx Proxy Manager](https://nginxproxymanager.com/)
 - [Mozilla SSL Configuration Generator](https://ssl-config.mozilla.org/)
@@ -106,5 +106,5 @@ ssl_certificate_key privkey.pem;
 
 ## 延伸思考
 
-- 如果 Let’s Encrypt 暫時連不上，你的網站會立刻壞掉嗎？會在多久之後壞掉？
+- 如果 Let's Encrypt 暫時連不上，你的網站會立刻壞掉嗎？會在多久之後壞掉？
 - 這台 VM 重建時，你需要保留哪些檔案？哪些可以重新產生？

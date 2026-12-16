@@ -3,6 +3,8 @@ import starlight from '@astrojs/starlight';
 import mermaid from 'astro-mermaid';
 export default defineConfig({
   output: 'static',
+  // 關閉智慧引號：CJK 字型會把 ’ 排成全形，讓 Let's Encrypt 中間出現大空格。
+  markdown: { smartypants: false },
   // 舊版網址（書籤、README）導向新位置，避免改版後出現 404。
   redirects: {
     '/roadmap': '/learn/',

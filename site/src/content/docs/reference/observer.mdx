@@ -20,4 +20,4 @@ Observer 綁定在 Repository 內建的 Docker Compose 實驗環境（`./lab por
 - 信任來源：只影響 Observer 的嚴格 HTTPS 請求，不修改 OS 或瀏覽器信任設定。
 - 換發紀錄：每次手動探測時，記錄觀察到的不同 leaf 指紋；不會背景監控。
 
-mTLS 實驗時，Observer 沒有客戶端憑證，遭拒是預期結果。合法設備請使用 [第五章](/reference/guided/05-mtls/) 的 curl 或匯入 P12 的獨立瀏覽器 profile 測試。實驗目標的 Web 顯示實際 request 的身份。
+mTLS 實驗時，Observer 沒有客戶端憑證，遭拒是預期結果。合法設備請使用 [mTLS 參考實作](/reference/guided/05-mtls/) 的 curl 或匯入 P12 的獨立瀏覽器 profile 測試。實驗目標的 Web 顯示實際 request 的身份。
