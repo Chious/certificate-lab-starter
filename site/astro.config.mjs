@@ -30,6 +30,8 @@ export default defineConfig({
       defaultLocale: 'root',
       locales: { root: { label: '繁體中文', lang: 'zh-TW' } },
       customCss: ['./src/styles/lab.css'],
+      // 首頁 Hero 改為專案願景與系統演進圖（只有首頁使用 hero）。
+      components: { Hero: './src/components/HomeHero.astro' },
       sidebar: [
         { label: '學習專案', items: [
           { label: '學習地圖', slug: 'learn' },
@@ -37,7 +39,7 @@ export default defineConfig({
           { label: '02 · 一台主機的多個服務', slug: 'learn/02-multi-service' },
           { label: '03 · 建立公司私有雲', slug: 'learn/03-private-cloud' },
           { label: '04 · 管理 20 台主機', slug: 'learn/04-scale-out' },
-          { label: '05 · 工廠設備與中央 Server', slug: 'learn/05-edge-devices' },
+          { label: '05 · 建立你的第一座虛擬工廠', slug: 'learn/05-edge-devices' },
           { label: '06 · 私有雲交付及維運', slug: 'learn/06-delivery' },
         ] },
         { label: '我的實作紀錄', items: [

@@ -1,34 +1,23 @@
 ---
 title: 從一個部落格，到一家公司的私有雲
-description: 以真實維運情境驅動的基礎設施學習專案：DNS、Reverse Proxy、HTTPS、私有 CA、自動化與設備身分。
+description: 從部署第一個網站開始，逐步建立服務網路、管理數十台主機、連接遠端設備，直到能獨立交付與維護一套私有雲。
 template: splash
 hero:
-  tagline: 每一章都從一個需要你解決的問題開始，而不是從一個技術名詞開始。憑證只是途中會遇到的其中一個問題。
+  title: 如果有一天，你需要維護整家公司的系統？
+  tagline: 從部署第一個網站開始，逐步建立自己的服務網路、管理數十台主機、連接遠端設備，直到能夠獨立交付與維護一套私有雲。
   actions:
-    - text: 看學習地圖
-      link: /learn/
-      icon: right-arrow
-    - text: 從情境 01 開始
+    - text: 開始建立我的系統
       link: /learn/01-public-blog/
+      icon: right-arrow
+    - text: 探索學習地圖
+      link: /learn/
       variant: minimal
 ---
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 import { scenarios } from '../../data/scenarios';
 
-## 六個逐漸擴大的情境
-
-每個情境承接前一個的成果，但不指定工具。你決定怎麼部署、用什麼 Proxy、要不要自己建 CA。
+## 六個情境，一套逐漸長大的系統
 
 <CardGrid>
-  {scenarios.map((s) => <LinkCard title={`${s.no} · ${s.title}`} description={`${s.scale} — ${s.problem}`} href={`/learn/${s.slug}/`} />)}
+  {scenarios.map((s) => <LinkCard title={`${s.no} · ${s.title}`} description={s.scale} href={`/learn/${s.slug}/`} />)}
 </CardGrid>
-
-## 這個網站怎麼用
-
-| 區域 | 用途 |
-| --- | --- |
-| [學習專案](/learn/) | 情境、事件、研究方向與驗收條件。不提供完整答案。 |
-| [我的實作紀錄](/journal/evolution/) | 你的架構演進與決策紀錄怎麼寫，以及放在 Repository 的哪裡。 |
-| [技術參考](/reference/) | 概念、指令、原本的六章參考實作與外部文件。卡住時再查。 |
-
-實驗環境不限：GCP VM、本機 VM、Docker Compose 都可以。Repository 內原有的 Compose 實驗與 [Observer](/reference/observer/) 保留為選擇性工具。

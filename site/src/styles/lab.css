@@ -84,8 +84,6 @@
 .lab-pill[data-state=fail] { color:#d35b49; }
 .lab-scenario-meta { display:flex; flex-wrap:wrap; gap:.4rem .9rem; font-size:.85rem; color:var(--sl-color-gray-3); margin-bottom:1rem; }
 .lab-scenario-meta strong { color:var(--sl-color-gray-2); font-weight:650; }
-/* 首頁 hero 預設留白過多，收斂後讓情境卡片進入第一屏。 */
-.hero { padding-block: clamp(1.5rem, calc(.5rem + 5vmin), 4rem) 1rem; }
 /* 學習地圖：六個階段，寬螢幕 3 欄、窄螢幕自動換行，取代單行縮得很小的 Mermaid 圖。 */
 .sl-markdown-content ol.lab-steps { list-style:none; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:.6rem; counter-reset:none; }
 .sl-markdown-content ol.lab-steps li { margin:0; }
@@ -98,3 +96,21 @@
 .sl-markdown-content li.task-list-item input[type=checkbox] { margin-inline-end:.45rem; accent-color:var(--sl-color-accent); }
 .lab-panel .lab-stats > div { margin:0; }
 .lab-incident .lab-heading:last-child { margin-bottom:0; }
+/* 情境 05：虛擬工廠成果示意 */
+.lab-panel .lab-factory-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:.8rem; margin-top:.8rem; }
+.lab-panel .lab-factory-grid > * { margin:0; }
+.lab-panel .lab-subhead { font-size:.85rem; font-weight:650; margin:0 0 .4rem; }
+.lab-panel .lab-trend { border:1px solid var(--sl-color-gray-5); border-radius:8px; padding:.6rem .7rem; }
+.lab-panel .lab-trend svg { display:block; width:100%; height:auto; }
+.lab-panel .lab-trend .t-grid { stroke:var(--sl-color-gray-5); stroke-width:1; }
+.lab-panel .lab-trend .t-line { fill:none; stroke:var(--sl-color-accent); stroke-width:2; }
+.lab-panel .lab-trend text { fill:var(--sl-color-gray-3); font-size:10px; }
+.lab-panel .lab-events { list-style:none; padding:0; margin:0; display:grid; gap:.4rem; }
+.lab-panel .lab-events li { margin:0; display:grid; grid-template-columns:1fr auto; gap:.1rem .6rem; font-size:.84rem; padding:.45rem .6rem; border-radius:6px; background:var(--sl-color-bg-nav); border-left:3px solid var(--sl-color-gray-4); }
+.lab-panel .lab-events li[data-state=fail] { border-left-color:#d35b49; }
+.lab-panel .lab-events li[data-state=warn] { border-left-color:#d9a441; }
+.lab-panel .lab-events li[data-state=ok] { border-left-color:var(--sl-color-accent); }
+.lab-panel .lab-events small { color:var(--sl-color-gray-3); }
+.lab-panel .lab-events time { grid-row:span 2; align-self:center; font-variant-numeric:tabular-nums; color:var(--sl-color-gray-3); font-size:.8rem; }
+.lab-panel table.lab-inventory .num { font-variant-numeric:tabular-nums; text-align:right; }
+.lab-pill[data-state=off] { color:var(--sl-color-gray-3); }

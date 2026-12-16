@@ -1,0 +1,58 @@
+---
+// 情境 05 的成果示意：純靜態模擬資料，不連任何服務。
+// 學習者不需要做出一模一樣的畫面，而是隨著事件出現，逐步加入狀態、上傳紀錄與憑證管理。
+const devices = [
+  { id: 'edge-01', speed: '120.5', temp: '185.2°', state: 'ok', label: '運轉中' },
+  { id: 'edge-02', speed: '98.2', temp: '178.6°', state: 'ok', label: '運轉中' },
+  { id: 'edge-03', speed: '105.3', temp: '182.1°', state: 'ok', label: '運轉中' },
+  { id: 'edge-04', speed: '0.0', temp: '24.6°', state: 'warn', label: '待機' },
+  { id: 'edge-05', speed: '—', temp: '—', state: 'fail', label: '離線' },
+  { id: 'edge-06', speed: '—', temp: '—', state: 'off', label: '已停用' },
+];
+const events = [
+  { state: 'fail', title: 'edge-06 的上傳請求遭拒絕', note: '設備已停用', at: '10:05' },
+  { state: 'warn', title: 'edge-05 已失去連線', note: '等待重新連線', at: '10:03' },
+  { state: 'ok', title: 'edge-02 完成憑證換發', note: '重新建立安全連線', at: '10:01' },
+];
+// edge-01 線速度（m/min），10:00–10:05 每 30 秒一點。
+const speed = [119.2, 120.1, 121.4, 120.6, 122.8, 123.5, 122.1, 124.2, 125.0, 123.6, 124.8];
+const W = 300, H = 120, L = 34, R = 16, T = 8, B = 20, min = 118, max = 126;
+const x = (i: number) => L + (i / (speed.length - 1)) * (W - L - R);
+const y = (v: number) => T + (1 - (v - min) / (max - min)) * (H - T - B);
+const path = speed.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+const ticks = [118, 122, 126];
+const times = ['10:00', '10:01', '10:02', '10:03', '10:04', '10:05'];
+---
+<div class="lab-panel lab-mock" aria-label="示意畫面，模擬資料">
+  <div class="lab-kicker">成果示意 · 模擬資料</div>
+  <div class="lab-heading">Virtual Factory</div>
+  <div class="lab-stats">
+    <div><span class="lab-muted">已註冊設備</span><strong>6</strong></div>
+    <div><span class="lab-muted">連線中</span><strong>4</strong></div>
+    <div><span class="lab-muted">待處理事件</span><strong>2</strong></div>
+  </div>
+  <p class="lab-subhead">設備即時狀態</p>
+  <table class="lab-inventory">
+    <thead><tr><th>設備</th><th class="num">線速度</th><th class="num">溫度</th><th>連線</th></tr></thead>
+    <tbody>
+      {devices.map((d) => <tr><td><code>{d.id}</code></td><td class="num">{d.speed}</td><td class="num">{d.temp}</td><td><span class="lab-pill" data-state={d.state}>{d.label}</span></td></tr>)}
+    </tbody>
+  </table>
+  <div class="lab-factory-grid">
+    <div class="lab-trend">
+      <p class="lab-subhead">edge-01 · 線速度趨勢（m/min）</p>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="edge-01 線速度在 10:00 到 10:05 之間由約 119 上升到約 125 m/min">
+        {ticks.map((t) => <g><line class="t-grid" x1={L} x2={W - R} y1={y(t)} y2={y(t)} /><text x={L - 4} y={y(t) + 3} text-anchor="end">{t}</text></g>)}
+        <path class="t-line" d={path} />
+        {times.map((t, i) => <text x={x(i * 2)} y={H - 5} text-anchor="middle">{t}</text>)}
+      </svg>
+    </div>
+    <div>
+      <p class="lab-subhead">最近事件</p>
+      <ul class="lab-events">
+        {events.map((e) => <li data-state={e.state}><span>{e.title}</span><time>{e.at}</time><small>{e.note}</small></li>)}
+      </ul>
+    </div>
+  </div>
+  <p class="lab-muted">這個畫面不需要現在就做出來。隨著事件出現，逐步加入設備狀態、上傳紀錄與憑證管理即可。</p>
+</div>

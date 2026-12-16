@@ -1,0 +1,132 @@
+---
+// 覆寫 Starlight 的 Hero（只有首頁使用 hero）。標題、說明與按鈕仍由首頁 frontmatter 提供；
+// 這裡加上專案定位、系統演進圖與「你將建立的能力」，讓首頁先呈現願景，而不是課程目錄。
+import { LinkButton } from '@astrojs/starlight/components';
+
+// 與 Starlight 內部的 PAGE_TITLE_ID 相同（該常數未對外匯出），「跳到內容」連結依賴這個 id。
+const PAGE_TITLE_ID = '_top';
+
+const { data } = Astro.locals.starlightRoute.entry;
+const title = data.hero?.title ?? data.title;
+const tagline = data.hero?.tagline;
+// 明確標註型別：編輯器無法從 Starlight 的 schema 推導出 actions 的型別。
+interface HeroAction { text: string; link: string; variant?: 'primary' | 'secondary' | 'minimal'; icon?: { name?: string } }
+const actions: HeroAction[] = data.hero?.actions ?? [];
+
+// 三個階段對應情境 01–02、03–04、05–06；只描述規模，不放技術名詞。
+const stages = [
+  { label: '個人網站', scale: '一台主機' },
+  { label: '公司私有雲', scale: '數十台主機與服務' },
+  { label: '遠端設備', scale: '上百台設備、多個客戶' },
+];
+const abilities = [
+  { icon: 'server', title: '部署與網路', text: '讓服務真正上線' },
+  { icon: 'shield', title: '安全與信任', text: '建立服務間的安全連線' },
+  { icon: 'nodes', title: '自動化維運', text: '讓系統可以持續擴充' },
+];
+const hosts = [[300, 70], [410, 70], [255, 165], [365, 165]];
+const devices = [60, 170];
+---
+<div class="lab-hero">
+  <div class="lab-hero-kicker">Infrastructure Learning Lab</div>
+  <h1 id={PAGE_TITLE_ID} data-page-title set:html={title} />
+  {tagline && <p class="lab-hero-tagline" set:html={tagline} />}
+
+  <figure class="lab-evolution">
+    <svg viewBox="0 5 730 290" role="img" aria-labelledby="lab-evolution-desc">
+      <desc id="lab-evolution-desc">系統規模的演進：從一台主機上的個人網站，擴充為由多台主機組成的公司私有雲，再連接遠端的設備。</desc>
+      <!-- 個人網站 -->
+      <rect class="e-node" x="30" y="100" width="105" height="100" rx="8" />
+      <rect class="e-line" x="48" y="117" width="70" height="48" rx="4" fill="none" />
+      <line class="e-line" x1="70" y1="183" x2="96" y2="183" />
+      <line class="e-link" x1="135" y1="150" x2="235" y2="150" />
+      <!-- 公司私有雲 -->
+      <circle class="e-cloud" cx="370" cy="150" r="135" />
+      <path class="e-line" d="M338 132V148M448 132V148M293 148H448M293 148V165M403 148V165" fill="none" />
+      {hosts.map(([x, y]) => (
+        <g>
+          <rect class="e-node" x={x} y={y} width="76" height="62" rx="6" />
+          <circle class="e-dot" cx={x + 12} cy={y + 12} r="3.5" />
+          <line class="e-line" x1={x + 22} y1={y + 24} x2={x + 64} y2={y + 24} />
+          <line class="e-line" x1={x + 22} y1={y + 42} x2={x + 64} y2={y + 42} />
+        </g>
+      ))}
+      <!-- 遠端設備 -->
+      <path class="e-link" d="M505 150H575M575 96V206M575 96H595M575 206H595" fill="none" />
+      {devices.map((y) => (
+        <g>
+          <rect class="e-device" x="595" y={y} width="110" height="72" rx="8" />
+          <rect class="e-device-chip" x="609" y={y + 17} width="22" height="12" rx="2" />
+          <line class="e-device-line" x1="641" y1={y + 23} x2="691" y2={y + 23} />
+          <rect class="e-device-chip" x="609" y={y + 43} width="22" height="12" rx="2" />
+          <line class="e-device-line" x1="641" y1={y + 49} x2="691" y2={y + 49} />
+        </g>
+      ))}
+    </svg>
+    <figcaption class="lab-evolution-labels">
+      {stages.map((s) => <div><strong>{s.label}</strong><span>{s.scale}</span></div>)}
+    </figcaption>
+  </figure>
+
+  {actions.length > 0 && (
+    <div class="lab-hero-actions">
+      {actions.map(({ link: href, text, variant, icon }) => (
+        <LinkButton {href} {variant} icon={icon?.name as any}>{text}</LinkButton>
+      ))}
+    </div>
+  )}
+
+  <section class="lab-abilities" aria-labelledby="lab-abilities-title">
+    <h2 id="lab-abilities-title">你將逐步建立的能力</h2>
+    <ul>
+      {abilities.map((a) => (
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            {a.icon === 'server' && <Fragment><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01" /></Fragment>}
+            {a.icon === 'shield' && <Fragment><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z" /><path d="M9 12l2 2 4-4" /></Fragment>}
+            {a.icon === 'nodes' && <Fragment><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><path d="M6.5 10v4.5a2 2 0 0 0 2 2H14" /></Fragment>}
+          </svg>
+          <strong>{a.title}</strong>
+          <span>{a.text}</span>
+        </li>
+      ))}
+    </ul>
+  </section>
+</div>
+
+<style>
+  .lab-hero { display:flex; flex-direction:column; gap:1rem; padding-block:clamp(1.5rem, calc(.5rem + 4vmin), 3rem) 1.5rem; }
+  .lab-hero-kicker { font-size:.78rem; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:var(--sl-color-gray-3); }
+  h1 { margin:0; font-size:clamp(var(--sl-text-2xl), calc(.5rem + 3.5vw), var(--sl-text-5xl)); line-height:var(--sl-line-height-headings); font-weight:650; color:var(--sl-color-white); }
+  .lab-hero-tagline { margin:0; max-width:48rem; font-size:clamp(var(--sl-text-base), calc(.25rem + 1.4vw), var(--sl-text-lg)); color:var(--sl-color-gray-2); }
+
+  .lab-evolution { margin:.5rem 0 0; }
+  .lab-evolution svg { display:block; width:100%; max-width:820px; height:auto; margin-inline:auto; }
+  .lab-evolution .e-node { fill:var(--sl-color-accent-low); stroke:var(--sl-color-accent); stroke-width:2; }
+  .lab-evolution .e-line { stroke:var(--sl-color-accent); stroke-width:2; }
+  .lab-evolution .e-dot { fill:var(--sl-color-accent); }
+  .lab-evolution .e-link { stroke:var(--sl-color-accent); stroke-width:3; stroke-dasharray:9 6; }
+  .lab-evolution .e-cloud { fill:color-mix(in srgb, var(--sl-color-accent-low) 55%, transparent); stroke:var(--sl-color-accent); stroke-opacity:.45; stroke-width:2; stroke-dasharray:9 7; }
+  .lab-evolution .e-device { fill:var(--sl-color-gray-6); stroke:var(--sl-color-gray-3); stroke-width:2; }
+  .lab-evolution .e-device-chip { fill:var(--sl-color-gray-4); }
+  .lab-evolution .e-device-line { stroke:var(--sl-color-gray-3); stroke-width:2; }
+  /* 欄寬依 SVG 中三個區塊的位置（0–165、165–575、575–730），讓文字對齊圖形。 */
+  .lab-evolution-labels { display:grid; grid-template-columns:165fr 410fr 155fr; max-width:820px; margin:.4rem auto 0; text-align:center; }
+  .lab-evolution-labels div { display:flex; flex-direction:column; gap:.1rem; }
+  .lab-evolution-labels strong { font-size:clamp(.95rem, calc(.6rem + 1.2vw), 1.3rem); font-weight:650; color:var(--sl-color-white); }
+  .lab-evolution-labels span { font-size:.8rem; color:var(--sl-color-gray-3); }
+
+  .lab-hero-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem 1.5rem; margin-top:.5rem; }
+
+  .lab-abilities { border-top:1px solid var(--sl-color-gray-5); padding-top:1rem; margin-top:.5rem; }
+  .lab-abilities h2 { font-size:.9rem; font-weight:600; color:var(--sl-color-gray-3); margin:0 0 .8rem; }
+  .lab-abilities ul { list-style:none; padding:0; margin:0; display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:1rem; }
+  .lab-abilities li { display:flex; flex-direction:column; gap:.2rem; margin:0; }
+  .lab-abilities svg { width:1.35rem; height:1.35rem; fill:none; stroke:var(--sl-color-white); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; margin-bottom:.4rem; }
+  .lab-abilities strong { font-size:1.05rem; color:var(--sl-color-white); }
+  .lab-abilities span { font-size:.88rem; color:var(--sl-color-gray-3); }
+
+  @media (max-width:560px) {
+    .lab-evolution-labels span { display:none; }
+  }
+</style>
