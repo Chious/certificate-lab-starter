@@ -1,0 +1,14 @@
+.git
+.env
+runtime
+**/node_modules
+**/dist
+**/.astro
+site/src/content/docs/reference
+*.key
+*.pem
+*.crt
+*.csr
+*.p12
+*.pfx
+*.log

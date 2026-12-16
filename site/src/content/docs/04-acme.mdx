@@ -1,0 +1,283 @@
+---
+title: 04 · 自動換發
+description: step-ca + Certbot 如何取代手動簽發？ACME 協定、HTTP-01 驗證與換發生命週期。
+---
+import { Aside, Steps, Tabs, TabItem, Badge } from '@astrojs/starlight/components';
+import Concept from '../../components/Concept.astro';
+import Observer from '../../components/Observer.astro';
+
+<Badge text="v0.4.0 · Certificate Automation" variant="note" /> <Badge text="90–150 分鐘" />
+
+**本章結束時，你可以：**
+
+- 說出 ACME 協定的五個步驟，以及 HTTP-01 challenge 如何證明「你控制這個網域」。
+- 分清楚 **CA（step-ca）**、**ACME client（Certbot）**、**部署者（./lab）**、**使用者（Nginx）** 四個角色。
+- 完成一次自動申請、一次強制換發，並**用線上 fingerprint 證明新憑證真的生效**。
+- 解釋「CA 停機」與「網站 HTTPS 失效」為什麼不是同一件事。
+
+---
+
+## ① Why · 為什麼需要它？
+
+第三章的手動流程每次換發都要：產生私鑰 → CSR → 用 Intermediate 簽 → 組 fullchain → 部署 → reload → 驗證。Leaf 825 天時一年做一次還能忍受；但業界正在快速縮短憑證壽命（公有 CA 正逐步走向 47 天），內部也越來越常用 24 小時的短效憑證。
+
+手動流程的真正問題不是「麻煩」，而是：
+
+- **一定會忘。** 憑證過期是最常見的 HTTPS 事故，不是被駭。
+- **Intermediate 私鑰得交給執行簽發的人**，每多一個人就多一個洩漏點。
+- **沒有自動驗證申請者。** 第三章的 CA 會簽你要求的任何名稱。
+
+**ACME**（RFC 8555）是 Let's Encrypt 為了解決這些問題而設計的協定。step-ca 是一個實作 ACME 的私有 CA，所以你可以在內網擁有「自己的 Let's Encrypt」。
+
+## ② Concept · 生命週期
+
+拖動時間軸，並關掉「step-ca 可連線」或「排程」，觀察事件序列怎麼變化：
+
+<Concept kind="renewal" />
+
+<Aside title="Certbot 什麼時候會換發？">
+Certbot 4.0 起，`certbot renew` 在剩餘壽命少於 **1/3** 時換發；壽命 ≤ 10 天的憑證則在剩 **1/2** 時換發（舊版固定是 30 天前）。若 CA 支援 ARI（ACME Renewal Information），會優先採用 CA 建議的時間。step-ca 預設簽 24 小時，因此大約 12 小時後才「到期該換」。不帶 `--force` 時，在那之前執行 `renew` 會顯示 `not yet due for renewal`。
+</Aside>
+
+### 四個角色，四種職責
+
+```mermaid
+flowchart TB
+  subgraph CA["step-ca（ca.lab.test:9000）"]
+    CAK["Root + Intermediate<br/>Docker volume step-data"]
+    PROV["ACME provisioner<br/>/acme/acme/directory"]
+  end
+  subgraph CL["Certbot（一次性容器）"]
+    ACC["ACME 帳號金鑰"]
+    LIN["runtime/acme/live/lab-private/<br/>fullchain.pem · privkey.pem"]
+  end
+  subgraph DEP["./lab（host）"]
+    FET["fetch_lineage<br/>install_pair<br/>nginx -t · reload"]
+  end
+  subgraph USE["Nginx（proxy）"]
+    TLS["/etc/lab/tls/"]
+    WR["/var/www/acme/<br/>challenge token"]
+  end
+  CL -- "① 申請、⑤ 下載" --> CA
+  CL -- "② 放 token" --> WR
+  CA -- "③ HTTP GET token" --> WR
+  LIN --> FET -- "④ 部署 + reload" --> TLS
+```
+
+| 角色 | 本 Lab | 正式環境對應 | 知道哪些私鑰 |
+| --- | --- | --- | --- |
+| CA | step-ca | Let's Encrypt、step-ca、AD CS、Vault PKI | CA 私鑰 |
+| ACME client | Certbot | Certbot、acme.sh、cert-manager、Caddy | ACME 帳號金鑰、網站私鑰 |
+| 部署者 | `./lab` | Certbot `--deploy-hook`、cert-manager + Ingress | 網站私鑰（複製） |
+| 使用者 | Nginx | 任何 TLS 伺服器 | 網站私鑰 |
+
+**NPM 把後三個角色合成一個按鈕**，所以以前感覺不到它們的存在。Kubernetes 的 cert-manager 則把 ACME client 與部署者合在一起。
+
+## ③ Architecture · ACME 申請流程（HTTP-01）
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Certbot
+  participant S as step-ca
+  participant N as Nginx（web.lab.test:80）
+  C->>S: GET /acme/acme/directory（REQUESTS_CA_BUNDLE 信任 step-root.crt）
+  C->>S: newAccount（以帳號金鑰簽名）
+  C->>S: newOrder：identifiers = [web.lab.test]
+  S-->>C: authorization + http-01 challenge（token）
+  C->>N: 寫入 runtime/challenge/.well-known/acme-challenge/<token>
+  C->>S: 我準備好了，請驗證
+  S->>N: GET http://web.lab.test/.well-known/acme-challenge/<token><br/>（Compose network alias，port 80）
+  N-->>S: token + 帳號金鑰指紋
+  Note over S: 證明「申請者控制 web.lab.test」→ authorization valid
+  C->>S: finalize：送出 CSR（Certbot 產生的新私鑰對應的公鑰）
+  S-->>C: 憑證（leaf + intermediate）
+  C->>C: 存成 lineage：live/lab-private/
+  Note over C,N: ./lab fetch_lineage → install_pair → nginx -t → reload
+```
+
+這張圖回答了第三章留下的問題：「CA 怎麼知道申請者有權用這個名稱？」答案是**challenge**。CA 自己去連那個名稱，要求看到只有申請者知道的 token。
+
+<Aside type="caution" title="為什麼 HTTP-01 需要 port 80？">
+CA 一定用 `http://<網域>:80/.well-known/acme-challenge/` 驗證，不能改 port。所以 `tls.conf` 與 `mtls.conf` 的 :80 都保留了 `/.well-known/acme-challenge/`。公開環境若 80 被防火牆擋，就只能改用 DNS-01。
+</Aside>
+
+## ④ Implementation · 關鍵程式碼
+
+<Tabs>
+<TabItem label="compose.yaml">
+```yaml
+step-ca:
+  image: smallstep/step-ca:0.29.0
+  profiles: [acme]
+  environment:
+    DOCKER_STEPCA_INIT_NAME: Certificate Lab ACME
+    DOCKER_STEPCA_INIT_DNS_NAMES: ca.lab.test
+    DOCKER_STEPCA_INIT_ACME: "true"         # 自動建立名為 acme 的 provisioner
+  volumes: [step-data:/home/step]          # Root/Intermediate 私鑰都在這個 volume
+  networks: { lab: { aliases: [ca.lab.test] } }   # 沒有 host port
+proxy:
+  networks: { lab: { aliases: [web.lab.test] } }  # step-ca 就是靠這個 alias 找到 Nginx
+```
+</TabItem>
+<TabItem label="./lab private">
+```bash
+mode http        # 先切回 HTTP，確保 :80 能回應 challenge
+docker compose run --rm -T -e REQUESTS_CA_BUNDLE=/trust/step-root.crt certbot \
+  certonly --non-interactive --agree-tos --register-unsafely-without-email \
+  --webroot -w /var/www/acme \
+  --server https://ca.lab.test:9000/acme/acme/directory \
+  --cert-name lab-private -d web.lab.test --keep-until-expiring
+fetch_lineage lab-private   # 經由 certbot 容器讀出 fullchain/privkey
+mode tls                    # nginx -t → reload
+```
+- `--webroot`：Certbot 不碰 Nginx 設定，只把 token 寫進共用目錄。
+- `REQUESTS_CA_BUNDLE`：Certbot 連 step-ca 也是 HTTPS，所以它也要信任 step-ca 的 Root。
+</TabItem>
+<TabItem label="./lab renew-private">
+```bash
+[[ $(cat runtime/active-lineage) == lab-private ]] || exit 1   # 只在本章模式下執行
+certbot renew --cert-name lab-private --non-interactive [--force-renewal]
+fetch_lineage lab-private
+mode tls
+```
+`renew` 本身只更新 `runtime/acme/` 裡的檔案；**沒有部署與 reload，Nginx 會繼續用舊憑證**。這是最常見的「明明換發成功，網站卻過期」原因。
+</TabItem>
+</Tabs>
+
+## ⑤ Experiment · 動手做
+
+<Steps>
+
+1. **啟動 step-ca 並取得它的 Root**
+
+   ```bash
+   ./lab step-init
+   # Waiting for CA health ...
+   # sha256 Fingerprint=AB:CD:...   ← 記下來，這是新的一套 Root
+   openssl x509 -in runtime/trust/step-root.crt -noout -subject -dates
+   ```
+
+   這是**和第三章不同**的 Root。
+
+2. **用 ACME 自動申請**
+
+   ```bash
+   ./lab private
+   ./lab inspect
+   ```
+
+   觀察：`issuer` 變成 step-ca 的 Intermediate；`notAfter - notBefore` 約 24 小時；serial 很長。
+
+3. **用正確的 Root 驗證，再用第三章的 Root 驗證**
+
+   ```bash
+   R="--resolve web.lab.test:8443:127.0.0.1"
+   curl $R --cacert runtime/trust/step-root.crt  https://web.lab.test:8443/api/connection   # 成功
+   curl $R --cacert runtime/pki/root/root.crt     https://web.lab.test:8443/api/connection   # 失敗
+   ```
+
+4. **看 step-ca 記錄了什麼**
+
+   ```bash
+   docker compose logs step-ca --since 10m | grep -iE 'acme|order|challenge|certificate' | tail -20
+   ```
+
+   （不要把完整 log 貼到公開地方：初始化時可能印出密碼。）
+
+5. **正常換發：還沒到期，所以不會換**
+
+   ```bash
+   ./lab renew-private
+   # ... Certificate not yet due for renewal
+   ```
+
+6. **強制換發，並證明線上憑證真的變了**
+
+   ```bash
+   ./lab inspect | grep -E 'serial|Fingerprint' > /tmp/before.txt
+   ./lab renew-private --force
+   ./lab inspect | grep -E 'serial|Fingerprint' > /tmp/after.txt
+   diff /tmp/before.txt /tmp/after.txt && echo "!!! 沒變" || echo "✓ 線上憑證已更新"
+   ```
+
+   驗收的是 `./lab inspect`（Nginx 實際送出的），**不是** `runtime/acme/` 裡的檔案。
+
+7. **（選做）設定真正的排程**
+
+   ```bash
+   crontab -e
+   # 0 * * * * cd /ABSOLUTE/PATH/certificate-lab && /bin/bash ./lab renew-private >> runtime/renew.log 2>&1
+   ```
+
+   放著一天，隔天看 `runtime/renew.log` 與 Observer 的換發紀錄。**進下一章前務必移除這行。**
+
+</Steps>
+
+## ⑥ Observe · 換發時間軸
+
+信任來源預設為「step-ca Root CA」。在 ⑤-6 的前後各按一次「重新探測」：
+
+- 「換發觀察紀錄」會出現兩筆不同的 fingerprint 與 serial。
+- 憑證卡片的有效期進度條會從接近滿格跳回接近 0。
+- 改選「OpenSSL Root CA」：錯的根，失敗。
+
+<Observer defaultTrust="step" />
+
+## ⑦ Break it · 故意弄壞
+
+<Tabs>
+<TabItem label="A. CA 停機">
+```bash
+docker compose stop step-ca
+curl --resolve web.lab.test:8443:127.0.0.1 --cacert runtime/trust/step-root.crt \
+  https://web.lab.test:8443/api/connection        # ✓ 仍然成功
+./lab renew-private --force                        # × 連不到 ca.lab.test:9000
+./lab inspect                                      # 仍是舊憑證
+./lab step-init && ./lab renew-private --force     # 恢復
+```
+**網站不會因為 CA 停機而立刻壞掉**，因為 TLS 握手不需要問 CA。只有在「CA 停機時間 > 憑證剩餘壽命」時才會出事。24 小時憑證代表 CA 最多只能停 12 小時（換發窗口）。
+</TabItem>
+<TabItem label="B. 換發了但沒 reload">
+```bash
+docker compose run --rm -T -e REQUESTS_CA_BUNDLE=/trust/step-root.crt certbot \
+  renew --cert-name lab-private --force-renewal --non-interactive
+./lab inspect        # serial 沒變！
+```
+Certbot 成功換發，但沒有 `fetch_lineage` + reload，Nginx 仍用舊憑證。修復：`./lab renew-private`（不加 --force 也會重新部署現有 lineage）。正式環境用 `--deploy-hook` 解決。
+</TabItem>
+<TabItem label="C. Challenge 無法到達">
+```bash
+./lab mtls     # 第五章模式：:80 除了 challenge 都回 403，但 :443 要客戶端憑證
+./lab renew-private --force
+# Private phase is not active
+```
+`./lab` 用 `runtime/active-lineage` 防止你在錯誤模式下換發。想看 challenge 真的失敗，可暫時把 `nginx/http.conf` 的 `acme-challenge` location 刪掉後執行 `./lab private`，觀察 step-ca 回報的 `Invalid response` / `404`，再還原檔案。
+</TabItem>
+</Tabs>
+
+## ⑧ Reflection · 回頭想想
+
+1. 第三章與本章各有一套 Root。如果公司未來要從 OpenSSL 遷移到 step-ca，客戶端的 trust store 要怎麼過渡？（提示：同時信任新舊 Root 一段時間。）
+2. `step-data` volume 同時存有 Root 與 Intermediate 私鑰，這跟第三章的「Root 離線」原則衝突嗎？[原始手冊 03](/reference/03-private-acme/) 的「Root 私鑰隔離」怎麼處理？
+3. 本 Lab 的 step-ca 會簽任何能通過 HTTP-01 的名稱。正式環境要怎麼限制？（policy、allow list）
+4. 工廠斷網 3 天，CA 在雲端。憑證壽命應該設多長？
+
+**對應實務：** 私有雲憑證換發的討論，核心就是本章的四個角色分別放在哪裡、誰能碰到哪些私鑰、CA 停機能撐多久。
+
+## ⑨ Git Checkpoint · v0.4.0
+
+**驗收條件：**
+
+- [ ] `./lab private` 成功，curl 只能用 step-ca Root 驗證通過。
+- [ ] 強制換發前後，`./lab inspect` 的 fingerprint 不同（保留去識別化紀錄）。
+- [ ] CA 停機時網站仍可用、換發失敗；恢復後換發成功。
+- [ ] 能畫出 HTTP-01 的時序圖。
+- [ ] 已移除 cron 排程。
+
+```bash
+crontab -l | grep -q 'renew-private' && echo "!!! 先移除排程" || true
+cp notes/TEMPLATE.md notes/04-acme.md
+git add notes/04-acme.md && git diff --cached --name-only
+git commit -m "docs(notes): chapter 04 ACME automation" && git tag v0.4.0
+```

@@ -1,0 +1,77 @@
+---
+interface Props { defaultTrust?: 'system'|'self'|'manual'|'step' }
+const {defaultTrust='system'}=Astro.props;
+---
+<lab-observer class="lab-panel" style="display:block" data-default={defaultTrust}>
+  <div class="lab-kicker">Live · 由獨立 Observer 發起連線</div>
+  <div class="lab-heading">實際連線與憑證觀察台</div>
+  <p class="lab-muted">不是目前瀏覽器的信任結果。Observer 不持有任何客戶端私鑰，固定探測 Compose 內的 proxy；選擇名稱只影響 SNI / Host / hostname 驗證。</p>
+  <div class="lab-controls">
+    <label>信任來源<select data-trust><option value="system">系統（公有 CA）</option><option value="self">明確信任自簽 leaf</option><option value="manual">OpenSSL Root CA</option><option value="step">step-ca Root CA</option></select></label>
+    <label>驗證名稱<select data-target><option value="lab">web.lab.test</option><option value="wrong">wrong.lab.test（負向）</option><option value="public">公開網域（需 .env 設定）</option></select></label>
+    <button type="button" data-primary data-probe>重新探測</button>
+  </div>
+  <p class="lab-muted" data-status aria-live="polite">尚未執行。請先在終端機啟動實驗。</p>
+  <div data-output hidden>
+    <div class="lab-flow"><div class="lab-node">Observer<small>獨立服務</small></div><div class="lab-link" data-https>HTTPS<strong>→</strong></div><div class="lab-node">Nginx<small>實驗 Proxy</small></div><div class="lab-link" data-upstream>HTTP<strong>→</strong></div><div class="lab-node">API<small>Demo</small></div></div>
+    <div class="lab-result" data-summary></div>
+    <h4>HTTP / HTTPS 真實探測結果</h4><dl class="lab-fields" data-fields></dl>
+    <h4>線上端點提供的憑證</h4><p class="lab-muted">診斷連線讀取的 peer metadata，並非驗證後的完整信任鏈；獨立嚴格 HTTPS 請求才用來判斷信任。</p><div class="lab-chain" data-chain></div>
+    <h4>換發觀察紀錄</h4><p class="lab-muted">只記錄此瀏覽器實際探測到的 leaf 指紋變化，不代表 CA 的完整簽發或 reload 稽核紀錄。</p><div class="lab-history" data-history></div><button type="button" data-clear>清除本機觀察紀錄</button>
+    <details><summary>查看原始 JSON</summary><pre data-raw></pre></details>
+  </div>
+</lab-observer>
+<script>
+  class LabObserver extends HTMLElement {
+    connectedCallback(){
+      const q=(s:string)=>this.querySelector<HTMLElement>(s)!;
+      const trust=this.querySelector<HTMLSelectElement>('[data-trust]')!;
+      const target=this.querySelector<HTMLSelectElement>('[data-target]')!;
+      const button=this.querySelector<HTMLButtonElement>('[data-probe]')!;
+      trust.value=this.dataset.default||'system';
+      const historyKey='certificate-lab.observed.v1';
+      type Snapshot={at:string;name:string;serial:string;fingerprint:string;until:string};
+      let history:Snapshot[]=[];
+      try{const v=JSON.parse(localStorage.getItem(historyKey)||'[]');if(Array.isArray(v))history=v.filter(x=>x&&typeof x.fingerprint==='string').slice(0,15);}catch{}
+      const save=()=>{try{localStorage.setItem(historyKey,JSON.stringify(history));}catch{}};
+      const el=(tag:string,text:string)=>{const n=document.createElement(tag);n.textContent=text;return n;};
+      const fields=(node:HTMLElement, data:[string,unknown][])=>{node.replaceChildren();for(const [k,v] of data)node.append(el('dt',k),el('dd',v==null?'—':String(v)));};
+      const historyRender=()=>{const out=q('[data-history]');out.replaceChildren();if(!history.length)out.append(el('p','尚無觀察紀錄'));for(const item of history){const p=el('p',`${item.at} · ${item.name} · ${item.serial} · ${item.fingerprint.slice(0,23)}…`);out.append(p);}};
+      q('[data-clear]').addEventListener('click',()=>{history=[];save();historyRender();});
+      const format=(x:any)=>x?.error?`${x.error.code}: ${x.error.message}`:x?.accepted?`HTTP ${x.status} · API 可達`:`HTTP ${x?.status??'—'} · API 未接受`;
+      button.addEventListener('click',async()=>{
+        button.disabled=true;q('[data-status]').textContent='正在探測兩個入口…';q('[data-output]').hidden=true;
+        try{
+          const params=new URLSearchParams({trust:trust.value,target:target.value});
+          const res=await fetch(`/observer/probe?${params}`,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+          if(!res.ok){let detail='';try{detail=(await res.json()).error||'';}catch{}throw new Error(detail||`Observer HTTP ${res.status}`);}
+          const data=await res.json();
+          q('[data-status]').textContent=`觀察時間 ${data.observedAt} · ${data.target} · ${data.profile}`;
+          q('[data-output]').hidden=false;
+          const accepted=data.https?.accepted;const plain=data.http?.accepted;
+          const edge=q('[data-https]');edge.dataset.state=accepted?'ok':'fail';edge.textContent=accepted?'HTTPS ✓ →':plain?'HTTPS × / HTTP ✓ →':'HTTPS × →';
+          q('[data-upstream]').textContent=accepted||plain?'HTTP →':'未證實 →';
+          const summary=q('[data-summary]');summary.dataset.state=accepted?'ok':'fail';summary.textContent=accepted?'嚴格 HTTPS 驗證通過且 API 回應成功。':`HTTPS API 請求未成功：${format(data.https)}`;
+          const info=data.https?.connection||data.http?.connection||{};
+          fields(q('[data-fields]'),[['HTTP',format(data.http)],['HTTPS（嚴格）',format(data.https)],['TLS（診斷握手）',data.presented?.tls],['Cipher',data.presented?.cipher],['API 回報協定',info.protocol],['客戶端驗證',info.clientVerification],['客戶端身分',info.clientSubject],['後端連線',info.upstream]]);
+          const chain=q('[data-chain]');chain.replaceChildren();const certs=data.presented?.chain||[];
+          if(!certs.length)chain.append(el('p',data.presented?.error?format(data.presented):'未讀取到憑證'));
+          for(const [i,c] of certs.entries()){
+            if(i)chain.append(el('div','↑ 上一張憑證的簽發者（peer metadata）'));
+            const card=el('div','');card.className='lab-cert';card.append(el('strong',c.subject?.CN||`Certificate ${i+1}`));const dl=el('dl','');fields(dl,[['角色',i===0?'Leaf':'Issuer candidate'],['Issuer',c.issuer?.CN],['SAN',c.san],['Serial',c.serial],['有效起日',c.validFrom],['有效迄日',c.validTo],['SHA-256',c.fingerprint]]);card.append(dl);
+            const from=Date.parse(c.validFrom),to=Date.parse(c.validTo),now=Date.now();
+            if(Number.isFinite(from)&&Number.isFinite(to)&&to>from){
+              const remaining=(to-now)/3600000;
+              const bar=document.createElement('progress');bar.max=100;bar.value=Math.min(100,Math.max(0,(now-from)/(to-from)*100));bar.setAttribute('aria-label','已使用有效期');card.append(el('p',remaining>0?`距到期約 ${remaining.toFixed(1)} 小時`:'已到期'),bar);
+            }
+            chain.append(card);
+          }
+          if(certs[0]?.fingerprint){const leaf=certs[0];const last=history.find(x=>x.name===data.target);if(!last||last.fingerprint!==leaf.fingerprint){history.unshift({at:data.observedAt,name:data.target,serial:leaf.serial,fingerprint:leaf.fingerprint,until:leaf.validTo});history=history.slice(0,15);save();}}
+          historyRender();q('[data-raw]').textContent=JSON.stringify(data,null,2);
+        }catch(e){q('[data-status]').textContent=`無法取得觀察資料：${e instanceof Error?e.message:String(e)}。請檢查 ./lab portal 或 Observer logs。`;}
+        finally{button.disabled=false;}
+      });
+    }
+  }
+  if(!customElements.get('lab-observer'))customElements.define('lab-observer',LabObserver);
+</script>

@@ -1,0 +1,21 @@
+---
+title: 從 HTTPS 到私有憑證架構
+description: 一個可以逐步實作、破壞及觀察的 TLS / PKI 學習網站。
+template: splash
+hero:
+  tagline: 從熟悉的 Reverse Proxy 出發，理解誰簽發、誰信任、誰使用、誰換發。
+  actions:
+    - text: 開始學習
+      link: /roadmap/
+      icon: right-arrow
+    - text: 即時觀察台
+      link: /observe/
+      variant: minimal
+---
+import Roadmap from '../../components/Roadmap.astro';
+
+這不是憑證管理後台。每個章節包含概念模擬、終端機實驗、實際探測與 Git checkpoint。你可以使用同一套 Docker Compose 完成六個章節，公開 DNS 和 GCP 是選修。
+
+<Roadmap />
+
+教學網站獨立於被測試的 Nginx，故意讓 HTTPS 失效時仍可閱讀教材與執行探測。所有私鑰只留在本機實驗目錄，不提交 Git。

@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+dc=(docker compose)
+# sudo 產生的檔案屬於 root，之後一般使用者會無法寫入。
+if [[ $EUID -eq 0 && ${SUDO_USER:-root} != root && ${1:-help} != help ]]; then
+  echo '請不要用 sudo 執行 ./lab。Docker 權限不足時：sudo usermod -aG docker "$USER"，然後重新登入。' >&2
+  exit 1
+fi
+prepare() {
+  local d
+  for d in runtime runtime/{nginx,tls,challenge,acme,trust,observer-trust}; do
+    if [[ -e $d && ! -w $d ]]; then
+      echo "無法寫入 $PWD/$d（多半是先前用 sudo 執行，或 Docker 以 root 建立）。" >&2
+      echo "在專案根目錄執行一次：sudo chown -R $(id -u):$(id -g) runtime" >&2
+      exit 1
+    fi
+  done
+  mkdir -p runtime/{nginx,tls,challenge,acme,trust,observer-trust}
+  chmod 700 runtime/tls runtime/acme runtime/trust
+  chmod 755 runtime/challenge runtime/nginx runtime/observer-trust
+  cp nginx/routes.conf runtime/nginx/routes.inc
+}
+publish_trust() {
+  prepare
+  # Only public trust anchors are exported. Observer never mounts PKI/private keys.
+  local source name
+  for name in self manual step; do
+    case $name in
+      self) source=runtime/pki/self/fullchain.pem;;
+      manual) source=runtime/pki/root/root.crt;;
+      step) source=runtime/trust/step-root.crt;;
+    esac
+    if [[ -s $source ]]; then
+      install -m 644 "$source" "runtime/observer-trust/$name.crt"
+    else
+      rm -f "runtime/observer-trust/$name.crt"
+    fi
+  done
+}
+mode() {
+  local name=$1
+  prepare
+  publish_trust
+  rm -f runtime/active-lineage
+  cp "nginx/$name.conf" runtime/nginx/default.conf
+  "${dc[@]}" up -d api proxy
+  "${dc[@]}" exec -T proxy nginx -t
+  "${dc[@]}" exec -T proxy nginx -s reload
+}
+install_pair() {
+  local src=$1
+  prepare
+  # Compare public keys before deploying. Do not print private key content.
+  openssl x509 -in "$src/fullchain.pem" -pubkey -noout > runtime/tls/.cert.pub
+  openssl pkey -in "$src/privkey.pem" -pubout > runtime/tls/.key.pub
+  cmp -s runtime/tls/.cert.pub runtime/tls/.key.pub || { echo 'Certificate and key mismatch' >&2; return 1; }
+  rm -f runtime/tls/.cert.pub runtime/tls/.key.pub
+  install -m 644 "$src/fullchain.pem" runtime/tls/fullchain.pem
+  install -m 600 "$src/privkey.pem" runtime/tls/privkey.pem
+}
+certbot_run() { "${dc[@]}" run --rm -T certbot "$@"; }
+private_certbot() { "${dc[@]}" run --rm -T -e REQUESTS_CA_BUNDLE=/trust/step-root.crt certbot "$@"; }
+fetch_lineage() {
+  local name=$1 dir
+  dir=$(mktemp -d runtime/tls/.fetch.XXXXXX)
+  # Read through the Certbot container; host may not own the lineage files.
+  if ! "${dc[@]}" run --rm -T --entrypoint /bin/sh certbot -c 'cat "/etc/letsencrypt/live/$1/fullchain.pem"' sh "$name" > "$dir/fullchain.pem" ||
+     ! "${dc[@]}" run --rm -T --entrypoint /bin/sh certbot -c 'cat "/etc/letsencrypt/live/$1/privkey.pem"' sh "$name" > "$dir/privkey.pem"; then
+    rm -rf "$dir"; return 1
+  fi
+  if [[ -f runtime/tls/fullchain.pem && -f runtime/tls/privkey.pem ]] && cmp -s "$dir/fullchain.pem" runtime/tls/fullchain.pem && cmp -s "$dir/privkey.pem" runtime/tls/privkey.pem; then
+    echo 'No certificate change.'
+    # A prior reload could have failed; always reconcile when explicitly requested.
+  fi
+  install_pair "$dir"
+  rm -rf "$dir"
+}
+case ${1:-help} in
+  http) mode http ;;
+  self)
+    scripts/pki.sh self; install_pair runtime/pki/self; mode tls ;;
+  ca-init) scripts/pki.sh init; publish_trust ;;
+  manual)
+    scripts/pki.sh server web.lab.test "${2:-7}"
+    install_pair runtime/pki/server/web.lab.test; mode tls ;;
+  mtls)
+    # This intentionally switches back to the OpenSSL CA used in Phase 2.
+    scripts/pki.sh server web.lab.test 7
+    install_pair runtime/pki/server/web.lab.test
+    install -m 644 runtime/pki/root/root.crt runtime/tls/client-ca.pem
+    mode mtls ;;
+  client) scripts/pki.sh client "${2:-edge-01}" "${3:-7}" ;;
+  p12) scripts/pki.sh p12 "${2:-edge-01}" ;;
+  step-init)
+    prepare
+    "${dc[@]}" up -d step-ca
+    echo 'Waiting for CA health (up to 90 s) ...'
+    ready=false
+    for ((i=0;i<45;i++)); do
+      if "${dc[@]}" exec -T step-ca step ca health --ca-url https://ca.lab.test:9000 --root /home/step/certs/root_ca.crt >/dev/null 2>&1; then ready=true; break; fi
+      sleep 2
+    done
+    [[ $ready == true ]] || { echo 'Check docker compose logs step-ca' >&2; exit 1; }
+    "${dc[@]}" exec -T step-ca cat /home/step/certs/root_ca.crt > runtime/trust/step-root.crt
+    publish_trust
+    openssl x509 -in runtime/trust/step-root.crt -noout -fingerprint -sha256
+    echo 'Root key remains in the CA volume until you archive it as described in docs/03-private-acme.md.'
+    ;;
+  private)
+    [[ -s runtime/trust/step-root.crt ]] || { echo 'Run ./lab step-init first'; exit 1; }
+    mode http
+    private_certbot certonly --non-interactive --agree-tos --register-unsafely-without-email --webroot -w /var/www/acme --server https://ca.lab.test:9000/acme/acme/directory --cert-name lab-private -d web.lab.test --keep-until-expiring
+    fetch_lineage lab-private; mode tls; echo lab-private > runtime/active-lineage ;;
+  renew-private)
+    # Explicitly for private ACME, while Phase 3 is active (not mTLS).
+    [[ -s runtime/trust/step-root.crt ]] || exit 1
+    [[ $(cat runtime/active-lineage 2>/dev/null || true) == lab-private ]] || { echo "Private phase is not active" >&2; exit 1; }
+    args=(); if [[ ${2:-} == --force ]]; then args+=(--force-renewal); elif [[ -n ${2:-} ]]; then exit 2; fi
+    private_certbot renew --cert-name lab-private --non-interactive "${args[@]}"
+    fetch_lineage lab-private; mode tls; echo lab-private > runtime/active-lineage ;;
+  public)
+    domain=${2:?Usage: ./lab public DOMAIN EMAIL [staging|live]}; email=${3:?Email required}; stage=${4:-staging}
+    [[ $domain =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ ]] || exit 2
+    case $stage in staging) server=https://acme-staging-v02.api.letsencrypt.org/directory;; live) server=https://acme-v02.api.letsencrypt.org/directory;; *) exit 2;; esac
+    mode http
+    certbot_run certonly --non-interactive --agree-tos --email "$email" --server "$server" --webroot -w /var/www/acme --cert-name "lab-public-$stage" -d "$domain" --keep-until-expiring
+    fetch_lineage "lab-public-$stage"; mode tls; echo "lab-public-$stage" > runtime/active-lineage ;;
+  renew-public)
+    stage=${2:-live}; [[ $stage == live || $stage == staging ]] || exit 2
+    [[ $(cat runtime/active-lineage 2>/dev/null || true) == "lab-public-$stage" ]] || { echo "Public phase is not active" >&2; exit 1; }
+    certbot_run renew --cert-name "lab-public-$stage" --non-interactive
+    fetch_lineage "lab-public-$stage"; mode tls; echo "lab-public-$stage" > runtime/active-lineage ;;
+  inspect)
+    # Inspect presented leaf only; this is NOT a trust verification.
+    addr=${2:-127.0.0.1:8443}; name=${3:-web.lab.test}
+    openssl s_client -connect "$addr" -servername "$name" -showcerts </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates -serial -fingerprint -sha256 -ext subjectAltName
+    ;;
+  portal)
+    publish_trust
+    "${dc[@]}" up -d --build portal observer
+    echo 'Learning Portal: http://127.0.0.1 (PORTAL_PORT, default 4321)' ;;
+  stop-target) "${dc[@]}" stop proxy api ;;
+  down) "${dc[@]}" --profile acme --profile learning down ;;
+  help|*) cat <<'HELP'
+Certificate Lab (see README.md)
+  ./lab portal               Build/start independent learning website
+  ./lab stop-target          Stop demo proxy/API; keep learning website
+  ./lab http                 HTTP baseline
+  ./lab self                 Self-signed certificate
+  ./lab ca-init              OpenSSL two-tier CA (prompts for root passphrase)
+  ./lab manual [days]        Issue/replace private TLS certificate
+  ./lab step-init            Start separate step-ca authority
+  ./lab private              Certbot → private ACME → Nginx
+  ./lab renew-private [--force]  Renew and reload (Phase 3 only)
+  ./lab client [name] [days]  Issue device certificate
+  ./lab mtls                 Require client certificate; blocks HTTP API
+  ./lab p12 [name]            Export client identity (prompts for password)
+  ./lab public DOMAIN EMAIL [staging|live]  Optional public CA lab
+  ./lab renew-public [staging|live]         Renew public cert
+  ./lab inspect [HOST:PORT] [SNI]           Inspect actual served leaf
+  ./lab down                 Stop containers; keep local state
+HELP
+    ;;
+esac

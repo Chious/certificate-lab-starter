@@ -1,0 +1,14 @@
+.env
+/runtime/
+*.key
+*.pem
+*.crt
+*.csr
+*.p12
+*.pfx
+*.srl
+*.log
+node_modules/
+/site/dist/
+/site/.astro/
+/site/src/content/docs/reference/

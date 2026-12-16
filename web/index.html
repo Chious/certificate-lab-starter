@@ -1,0 +1,6 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Certificate Lab</title><link rel="stylesheet" href="/style.css"></head><body><main>
+<header><p class="eyebrow">TLS / PKI PLAYGROUND</p><h1>Certificate Lab</h1><p>同一個 Web，逐步替換憑證與信任方式。</p></header>
+<section><div class="heading"><h2>目前連線</h2><button id="refresh">重新檢查</button></div><p id="status" role="status">正在讀取 API…</p><dl id="details"></dl></section>
+<section><h2>這次請求經過哪裡？</h2><div class="route"><span>Browser</span><span id="protocol">→</span><span>Nginx</span><span>→ HTTP →</span><span>Node API</span></div><p class="muted">資料由 Nginx 覆寫轉發標頭後回報；不是瀏覽器直接讀取憑證。後端沒有對外開放 port。</p></section>
+<section><h2>下一步觀察</h2><p>使用瀏覽器的憑證檢視器或 <code>./lab inspect</code> 查看簽發者、SAN、序號、指紋與期限。若 TLS 驗證失敗，這個頁面可能根本無法開啟，請使用終端機診斷。</p></section>
+</main><script type="module" src="/app.js"></script></body></html>

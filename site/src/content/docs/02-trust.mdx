@@ -1,0 +1,255 @@
+---
+title: 02 · 憑證與信任
+description: 為什麼 Let's Encrypt 不用另外安裝根憑證？瀏覽器到底在驗證什麼？
+---
+import { Aside, Steps, Tabs, TabItem, Badge } from '@astrojs/starlight/components';
+import Concept from '../../components/Concept.astro';
+import Observer from '../../components/Observer.astro';
+
+<Badge text="v0.2.0 · Trust Explorer" variant="note" /> <Badge text="40–60 分鐘" />
+
+**本章結束時，你可以：**
+
+- 區分三件事：**有加密**、**簽發者可信**、**名稱正確**（再加上**在期限內**）。
+- 解釋 trust store 是什麼、在哪裡，以及為什麼公有 CA 不用手動安裝。
+- 看懂一張憑證最重要的 6 個欄位。
+- 讀懂 curl 與 Node 的常見憑證錯誤訊息。
+
+---
+
+## ① Why · 為什麼需要它？
+
+第一章的自簽憑證證明了：**加密很容易，證明身分很難**。任何人都能產生一張寫著 `CN=web.lab.test` 的憑證，包括攻擊者。
+
+那為什麼 `https://google.com` 不會跳警告？不是因為 443 比較安全，也不是因為 Google 的憑證「比較貴」，而是因為：
+
+> Google 的憑證可以一路追溯到一張**你的電腦早就預先信任**的根憑證。
+
+這個「預先信任的清單」就是 **trust store**。整個公開網路的 HTTPS，都建立在作業系統與瀏覽器廠商替你挑好的這份清單上。
+
+## ② Concept · 客戶端做的四項檢查
+
+每次 TLS 握手，客戶端收到伺服器的憑證鏈之後，會依序檢查：
+
+1. **信任鏈**：Leaf 由誰簽？簽章對不對？簽它的人又由誰簽？……一路往上，最後是否抵達 trust store 中的某一張根？
+2. **名稱**：我要連的名稱（`web.lab.test`）有沒有出現在 Leaf 的 **SAN**（Subject Alternative Name）裡？
+3. **期限**：現在時間是否在 `notBefore` 與 `notAfter` 之間？
+4. **用途**：這張憑證的 `extendedKeyUsage` 有沒有包含 `serverAuth`？是否為 `CA:FALSE`？
+
+（正式環境還會檢查撤銷狀態，本 Lab 不涵蓋。）
+
+切換下面的條件，看看哪一項會先失敗：
+
+<Concept kind="trust" />
+
+### Trust store 在哪裡？
+
+| 客戶端 | 使用的 trust store | 怎麼加入私有根 |
+| --- | --- | --- |
+| curl（Linux） | `/etc/ssl/certs/ca-certificates.crt` | `--cacert root.crt`（只對這次請求） |
+| Ubuntu 系統 | 同上，由 `ca-certificates` 套件維護 | 放進 `/usr/local/share/ca-certificates/` 後 `update-ca-certificates` |
+| Chrome / Edge | 作業系統的信任庫（Chrome Root Store 政策） | OS 憑證管理員 |
+| Firefox | 自己的 NSS 信任庫 | 設定 → 憑證 → 匯入 |
+| Android App（如 ATAK） | 系統信任 + App 自帶 truststore | App 內匯入（第五章） |
+| Node.js（Observer） | 內建 Mozilla 清單 | `ca:` 選項 |
+
+這就是為什麼「瀏覽器可以、curl 不行」或「Chrome 可以、Firefox 不行」都是可能的。
+
+### 三種憑證來源的比較
+
+```mermaid
+flowchart TB
+  subgraph PUB["公有 CA（Let's Encrypt）"]
+    direction TB
+    PR["ISRG Root X1<br/>已內建在 OS / 瀏覽器"] --> PI["R10 / R11<br/>中繼"] --> PL["你的網域憑證"]
+  end
+  subgraph PRIV["私有 CA（第三、四章）"]
+    direction TB
+    VR["Lab Root CA<br/>需要手動派發"] --> VI["Lab Issuing CA"] --> VL["web.lab.test"]
+  end
+  subgraph SELF["自簽（第一章）"]
+    direction TB
+    SL["web.lab.test<br/>自己簽自己"]
+  end
+  TS[["客戶端 trust store"]]
+  TS -- "出廠即信任" --> PR
+  TS -. "要自己安裝" .-> VR
+  TS -. "要信任這一張 leaf" .-> SL
+```
+
+| | 公有 CA | 私有 CA | 自簽 |
+| --- | --- | --- | --- |
+| 客戶端要做什麼 | 什麼都不用 | 安裝一次 Root，之後換發都不用動 | **每換一次憑證**都要重新信任 |
+| 能簽的名稱 | 只限你能證明擁有的公開網域 | 任何名稱，含內網 `*.lab.test`、IP | 任何名稱 |
+| 需要 Internet | 簽發時需要 | 不需要 | 不需要 |
+| 適合 | 對外網站 | 內網、私有雲、設備身分 | 一次性測試 |
+
+<Aside title="對 SMARTFA 私有雲的意義">
+工廠內網的主機名稱（例如 `smartfa.local`、`192.168.x.x`）**不可能**拿到公有 CA 憑證，因為公有 CA 只簽公開網域。所以私有雲一定會走私有 CA，問題只剩「Root 怎麼派發到每個客戶端」。
+</Aside>
+
+## ③ Architecture · 誰在哪裡做驗證？
+
+```mermaid
+sequenceDiagram
+  participant C as 客戶端（curl / Browser / Observer）
+  participant TS as 客戶端本機 trust store
+  participant N as Nginx（web.lab.test）
+  C->>N: ClientHello（SNI: web.lab.test）
+  N-->>C: Certificate: [leaf, (intermediate...)]
+  C->>TS: 這條鏈的頂端，在不在我信任的根裡？
+  TS-->>C: 在 / 不在
+  Note over C: 檢查 SAN 是否含 web.lab.test<br/>檢查 notBefore ≤ now ≤ notAfter<br/>檢查 EKU = serverAuth
+  alt 全部通過
+    C->>N: Finished，開始送加密的 HTTP
+  else 任一失敗
+    C--xN: 中斷（alert: bad_certificate / unknown_ca）
+  end
+```
+
+重點：**驗證完全發生在客戶端**。伺服器只負責「送出憑證」，它無法讓客戶端信任它。這就是為什麼私有 CA 一定要有「派發 Root 到客戶端」這一步。
+
+## ④ Implementation · 讀懂一張憑證
+
+本章不改程式，但要學會讀憑證。延續第一章的自簽憑證：
+
+```bash
+openssl x509 -in runtime/pki/self/fullchain.pem -noout -text
+```
+
+挑出這 6 個欄位：
+
+```text
+Serial Number: 4f:1a:...                       ← 每張憑證唯一，換發後一定不同
+Issuer: CN = web.lab.test                      ← 誰簽的（自簽時 = Subject）
+Validity
+    Not Before: Dec 16 03:00:00 2026 GMT
+    Not After : Dec 23 03:00:00 2026 GMT       ← 第一章故意只給 7 天
+Subject: CN = web.lab.test                     ← 這張憑證是誰（瀏覽器已不看 CN）
+X509v3 extensions:
+    X509v3 Basic Constraints: critical
+        CA:FALSE                               ← 不能拿來簽別人
+    X509v3 Extended Key Usage:
+        TLS Web Server Authentication          ← 只能當網站憑證
+    X509v3 Subject Alternative Name:
+        DNS:web.lab.test                       ← 名稱檢查真正看的地方
+```
+
+對照 `scripts/pki.sh` 的 `self` 段落，每一個 `-addext` 都對應上面一行。
+
+**Fingerprint** 不是憑證欄位，而是對整張憑證做 SHA-256 的結果，用來快速辨認「是不是同一張」：
+
+```bash
+openssl x509 -in runtime/pki/self/fullchain.pem -noout -fingerprint -sha256
+```
+
+## ⑤ Experiment · 動手做
+
+<Steps>
+
+1. **確認目前是自簽模式**（若剛做完第一章可略過）
+
+   ```bash
+   ./lab self && ./lab inspect
+   ```
+
+2. **四種組合，記下每一條的錯誤訊息原文**
+
+   ```bash
+   R="--resolve web.lab.test:8443:127.0.0.1 --resolve wrong.lab.test:8443:127.0.0.1"
+   SELF=runtime/pki/self/fullchain.pem
+
+   curl -s $R https://web.lab.test:8443/api/connection                    # ① 系統信任
+   curl -s $R --cacert $SELF https://web.lab.test:8443/api/connection     # ② 信任自簽
+   curl -s $R --cacert $SELF https://wrong.lab.test:8443/api/connection   # ③ 信任對、名稱錯
+   curl -s $R https://wrong.lab.test:8443/api/connection                  # ④ 兩個都錯
+   ```
+
+   | # | 信任 | 名稱 | 預期 |
+   | --- | --- | --- | --- |
+   | ① | × | ✓ | `(60) SSL certificate problem: self-signed certificate` |
+   | ② | ✓ | ✓ | 成功，`"protocol":"https"` |
+   | ③ | ✓ | × | `(60) ... no alternative certificate subject name matches target host name 'wrong.lab.test'` |
+   | ④ | × | × | 先報信任錯誤（信任鏈檢查在名稱之前） |
+
+3. **用 -v 看完整握手過程**
+
+   ```bash
+   curl -v $R --cacert $SELF https://web.lab.test:8443/api/connection 2>&1 | grep -E '^\*'
+   ```
+
+   找出這幾行：`SSL connection using TLSv1.3`、`Server certificate:`、`subject:`、`subjectAltName: host "web.lab.test" matched cert's "web.lab.test"`、`SSL certificate verify ok.`
+
+4. **對照一個真正的公有憑證**（需要網路）
+
+   ```bash
+   openssl s_client -connect letsencrypt.org:443 -servername letsencrypt.org -showcerts </dev/null 2>/dev/null \
+     | grep -E '^ *[0-9] s:|^ *i:'
+   ```
+
+   你會看到伺服器送出 **2 張**（leaf + 中繼），根憑證**沒有送**，因為客戶端本來就有。
+
+5. **看看你的電腦信任多少個根**
+
+   ```bash
+   grep -c 'BEGIN CERTIFICATE' /etc/ssl/certs/ca-certificates.crt
+   awk -v cmd='openssl x509 -noout -subject' '/BEGIN/{close(cmd)};{print | cmd}' \
+     /etc/ssl/certs/ca-certificates.crt | grep -i 'ISRG'
+   ```
+
+</Steps>
+
+## ⑥ Observe · 用 Observer 比較信任來源
+
+Observer 預設選「明確信任自簽 leaf」。依序嘗試：
+
+1. 信任來源「系統」→ HTTPS 失敗，錯誤碼 `DEPTH_ZERO_SELF_SIGNED_CERT`（深度 0 就是自簽）。
+2. 信任來源「明確信任自簽 leaf」→ 通過。
+3. 驗證名稱改為 `wrong.lab.test` → `ERR_TLS_CERT_ALTNAME_INVALID`。
+4. 做完第三章後回來，選「OpenSSL Root CA」→ 用錯的根，觀察錯誤碼變化。
+
+<Observer defaultTrust="self" />
+
+### 錯誤訊息對照表
+
+| 現象 | curl / OpenSSL | Node.js（Observer） | 瀏覽器（Chrome） |
+| --- | --- | --- | --- |
+| 自簽、未信任 | `self-signed certificate` | `DEPTH_ZERO_SELF_SIGNED_CERT` | `NET::ERR_CERT_AUTHORITY_INVALID` |
+| 根不在 trust store | `unable to get local issuer certificate` | `UNABLE_TO_GET_ISSUER_CERT_LOCALLY` | `NET::ERR_CERT_AUTHORITY_INVALID` |
+| 缺中繼 | `unable to get local issuer certificate` | `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | 有時可以（會自動補中繼） |
+| 名稱不符 | `no alternative certificate subject name matches` | `ERR_TLS_CERT_ALTNAME_INVALID` | `NET::ERR_CERT_COMMON_NAME_INVALID` |
+| 過期 | `certificate has expired` | `CERT_HAS_EXPIRED` | `NET::ERR_CERT_DATE_INVALID` |
+
+把這張表記下來，第六章維運時會反覆用到。
+
+## ⑦ Break it · 故意弄壞
+
+| 動作 | 預期 | 學到什麼 |
+| --- | --- | --- |
+| `openssl verify -attime $(date -d '+8 days' +%s) -CAfile $SELF $SELF`（假裝現在是 8 天後） | `certificate has expired` | 期限檢查用的是**客戶端**的時鐘；現場設備時間錯誤是常見故障（不要真的改系統時間） |
+| 用 `openssl s_client -connect 127.0.0.1:8443`（**不加** `-servername`） | 仍拿到同一張憑證 | 本 Lab 只有一張憑證；正式環境多網站共用 IP 時靠 SNI 選憑證 |
+| 用 Firefox 開 `https://web.lab.test:8443`（hosts 指到 127.0.0.1） | 警告頁，**不要**按接受 | 打開「進階 → 檢視憑證」，對照上面 6 個欄位 |
+
+## ⑧ Reflection · 回頭想想
+
+1. 「HTTPS 有鎖頭」代表了哪幾項檢查通過？哪一項是 Let's Encrypt 幫你做的，哪一項是瀏覽器做的？
+2. 為什麼伺服器不送根憑證？如果送了，客戶端會因此信任它嗎？
+3. 如果 SMARTFA 要給 50 台現場平板連線，自簽、私有 CA、公有 CA 各要做什麼？哪一個最可行？
+4. 憑證寫著 `CN=web.lab.test` 但 SAN 是 `DNS:api.lab.test`，連 `web.lab.test` 會成功嗎？
+
+## ⑨ Git Checkpoint · v0.2.0
+
+**驗收條件：**
+
+- [ ] 完成 ⑤ 的四種組合，記錄錯誤訊息原文。
+- [ ] 能說出 6 個憑證欄位各自的意義。
+- [ ] 能解釋「有加密、簽發者可信、名稱正確、在期限內」四件事的差別。
+- [ ] 錯誤訊息對照表至少親眼看到 3 種。
+
+```bash
+cp notes/TEMPLATE.md notes/02-trust.md
+git add notes/02-trust.md && git diff --cached --name-only
+git commit -m "docs(notes): chapter 02 certificate trust" && git tag v0.2.0
+```
+
+公有 CA 的實際申請留在 [第六章](/06-operations/) 的 GCP 選修。

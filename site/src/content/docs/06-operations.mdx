@@ -1,0 +1,256 @@
+---
+title: 06 · 私有雲維運與 GCP
+description: 練習故障情境、建立排查流程，整理正式部署前要做的架構決策。
+---
+import { Aside, Steps, Tabs, TabItem, Badge, CardGrid, Card } from '@astrojs/starlight/components';
+import Observer from '../../components/Observer.astro';
+
+<Badge text="v1.0.0 · Private Cloud Certificate Lab" variant="note" /> <Badge text="60–120 分鐘（GCP 選修另計）" />
+
+**本章結束時，你可以：**
+
+- 拿到一個「HTTPS 壞了」的回報，用固定流程在 5 分鐘內定位原因。
+- 說明正式私有雲 PKI 還缺哪些東西（撤銷、輪替、監控、信任派發）。
+- （選修）在 GCP 上用 Let's Encrypt 簽發真正的公有憑證，與私有 CA 對照。
+
+---
+
+## ① Why · 為什麼需要它？
+
+前五章學的是「怎麼讓它動起來」。但現場真正會遇到的是：
+
+- 週一早上客戶打來：「平板連不上系統。」
+- 某台機器的時鐘慢了三天。
+- 換發排程跑了三個月都成功，某天 CA 主機重開後沒起來，憑證在週六凌晨過期。
+- Intermediate 五年到期，沒有人記得當年是怎麼簽的。
+
+維運的重點是：**能不能從現象反推原因**，以及**事前設計讓故障不會發生或影響變小**。
+
+## ② Concept · 憑證故障排查決策樹
+
+```mermaid
+flowchart TD
+  S(["HTTPS 連不上"]) --> A{"TCP 連得到嗎？<br/>nc -zv host 443"}
+  A -- "否" --> A1["服務沒起、防火牆、DNS<br/>→ 不是憑證問題"]
+  A -- "是" --> B{"拿得到憑證嗎？<br/>openssl s_client -showcerts"}
+  B -- "否 / 握手失敗" --> B1["TLS 版本、cipher 不相容<br/>mTLS 時檢查客戶端憑證"]
+  B -- "是" --> C{"notAfter 過了嗎？<br/>客戶端時鐘正確嗎？"}
+  C -- "過期" --> C1["換發 + 部署 + reload<br/>檢查為什麼排程沒動"]
+  C -- "時鐘錯" --> C2["修 NTP，不是憑證問題"]
+  C -- "未過期" --> D{"名稱在 SAN 裡嗎？"}
+  D -- "否" --> D1["改連線名稱或重簽加 SAN<br/>IP 需要 IP SAN"]
+  D -- "是" --> E{"伺服器送了幾張？<br/>有中繼嗎？"}
+  E -- "只有 leaf" --> E1["Nginx 改用 fullchain.pem"]
+  E -- "完整" --> F{"客戶端信任這個 Root 嗎？"}
+  F -- "否" --> F1["派發 Root 到客戶端<br/>或確認是否換了 CA"]
+  F -- "是" --> G{"線上的是新憑證嗎？<br/>比對 fingerprint"}
+  G -- "舊的" --> G1["檔案換了但沒 reload"]
+  G -- "新的" --> H["EKU / mTLS / 撤銷 / 客戶端特殊規則"]
+```
+
+把這張圖印出來。它對應前五章所有的 Break it。
+
+### 五個萬用指令
+
+```bash
+nc -zv HOST 443                                                       # ① 連得到嗎
+openssl s_client -connect HOST:443 -servername NAME -showcerts </dev/null \
+  | grep -E '^ *[0-9] s:|^ *i:'                                       # ② 送了哪些憑證
+./lab inspect HOST:443 NAME                                           # ③ 期限、SAN、fingerprint
+curl -v --cacert ROOT.crt https://NAME/ 2>&1 | grep -E '^\* (SSL|subject|issuer|expire)'  # ④ 嚴格驗證
+openssl verify -CAfile ROOT.crt -untrusted chain.pem leaf.pem         # ⑤ 離線驗證檔案
+```
+
+## ③ Architecture · 正式私有雲 PKI 還缺什麼
+
+```mermaid
+flowchart LR
+  subgraph LAB["本 Lab 已有"]
+    L1["兩層 CA"]
+    L2["ACME 自動換發"]
+    L3["mTLS 設備身分"]
+    L4["部署前比對 + nginx -t"]
+  end
+  subgraph PROD["正式環境還需要"]
+    P1["信任派發<br/>MDM / GPO / 映像檔"]
+    P2["撤銷<br/>CRL / OCSP / 短效憑證"]
+    P3["監控與告警<br/>到期前 N 天"]
+    P4["CA 備份與輪替<br/>Root / Intermediate 換代"]
+    P5["簽發政策<br/>Name Constraints / allow list"]
+    P6["設備註冊與授權<br/>誰能申請哪個身分"]
+    P7["稽核<br/>誰在何時簽了什麼"]
+  end
+  L1 --> P4 & P5
+  L2 --> P3
+  L3 --> P2 & P6
+  L1 --> P1
+  L2 --> P7
+```
+
+## ④ Implementation · 本章不寫新程式
+
+本章刻意不新增程式碼。你要產出的是**文件**：
+
+- 一份「憑證故障排查」流程（可以直接改寫上面的決策樹）。
+- 一份架構比較（見 ⑧）。
+- 所有章節的 `notes/` 整理。
+
+## ⑤ Experiment · 故障演練
+
+每一題先**不看答案**，只用 Observer 與五個萬用指令找出原因，再對照。
+
+<Tabs>
+<TabItem label="演練 1：網站停了">
+```bash
+./lab stop-target
+```
+- 現象：Observer 的 HTTP、HTTPS 都是 `ECONNREFUSED` 或 `ENOTFOUND`，沒有線上憑證。教學網站仍正常。
+- 決策樹：停在 **A**，不是憑證問題。
+- 恢復：`./lab http` 或任一 TLS 模式。
+</TabItem>
+<TabItem label="演練 2：只送 leaf">
+請另一個人（或你自己閉上眼睛）依第三章 Break it B 把 `runtime/tls/fullchain.pem` 換成 `cert.pem` 並 reload。
+- 現象：OpenSSL Root CA 信任下 `UNABLE_TO_VERIFY_LEAF_SIGNATURE`；某些瀏覽器卻可以。
+- 決策樹：**E**，`-showcerts` 只有 `0 s:`。
+- 恢復：`./lab manual 7`。
+</TabItem>
+<TabItem label="演練 3：換了 CA 沒通知">
+```bash
+./lab manual 7               # 目前 OpenSSL CA
+# 然後切到第四章的 step-ca 憑證
+./lab step-init && ./lab private
+```
+用第三章的 Root 驗證。
+- 現象：`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`。
+- 決策樹：**F**。`./lab inspect` 的 issuer 變了。
+- 實務：這就是「CA 遷移時新舊 Root 要並存」的原因。
+</TabItem>
+<TabItem label="演練 4：檔案換了沒 reload">
+依第四章 Break it B 執行 certbot renew 但不部署。
+- 現象：`runtime/acme/live/lab-private/` 的 fingerprint 與 `./lab inspect` 不同。
+- 決策樹：**G**。
+- 恢復：`./lab renew-private`。
+</TabItem>
+<TabItem label="演練 5：即將過期">
+```bash
+./lab manual 1      # 只給 1 天
+./lab inspect | grep notAfter
+```
+用 Observer 看有效期進度條；隔天再看。
+- 寫一個最簡單的到期檢查：
+```bash
+openssl s_client -connect 127.0.0.1:8443 -servername web.lab.test </dev/null 2>/dev/null \
+  | openssl x509 -noout -checkend $((3*24*3600)) \
+  && echo "OK：3 天內不會過期" || echo "WARN：3 天內過期"
+```
+這一行就是所有憑證監控工具的核心。
+</TabItem>
+</Tabs>
+
+## ⑥ Observe
+
+<Observer />
+
+### 故障對照總表
+
+| 情境 | Observer 錯誤碼 | 怎麼觀察 | 恢復方式 |
+| --- | --- | --- | --- |
+| 服務停止 | `ECONNREFUSED` / `ENOTFOUND` | 無線上憑證 | 啟動服務 |
+| 自簽未信任 | `DEPTH_ZERO_SELF_SIGNED_CERT` | issuer = subject | 改用 CA 簽發 |
+| 錯的 Root | `UNABLE_TO_GET_ISSUER_CERT_LOCALLY` | issuer 與預期 CA 不同 | 派發正確 Root |
+| 只送 leaf | `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | `-showcerts` 只有一張 | 改用 fullchain |
+| 名稱不符 | `ERR_TLS_CERT_ALTNAME_INVALID` | SAN 不含連線名稱 | 修正 SAN 或連線名稱 |
+| 過期 | `CERT_HAS_EXPIRED` | notAfter 已過 | 簽發並部署有效憑證 |
+| 沒 reload | （通過，但是舊憑證） | 線上 fingerprint ≠ 檔案 | reload Nginx |
+| CA 停機 | （網站通過） | 換發失敗 | 恢復 CA，確認在到期前 |
+| mTLS 無憑證 | HTTP 400 | API 未接受 | 客戶端帶憑證 |
+
+## ⑦ Break it · 自由組合
+
+拿上面的任意兩個故障同時發生（例如「錯的 Root」+「只送 leaf」），看看錯誤訊息會顯示哪一個。這會讓你理解客戶端的檢查順序。
+
+<Aside type="caution">
+CRL / OCSP 撤銷與 CA 自動輪替本 Lab 沒有實作。若要實驗，請在隔離環境另外搭建，不要動本機的信任庫。
+</Aside>
+
+## ⑧ Reflection · 架構比較
+
+完成下表，作為本專案的最終產出：
+
+| 方案 | 簽發 | 換發 | 信任派發 | 適合 | 不適合 |
+| --- | --- | --- | --- | --- | --- |
+| 自簽 | 手動 | 手動，客戶端也要更新 | 每次都要 | 一次性測試 | 任何正式環境 |
+| OpenSSL 兩層 CA（第三章） | 手動腳本 | 手動 + reload | 一次（Root） | 少量、長效憑證 | 短效、大量設備 |
+| step-ca + Certbot（第四章） | ACME | 自動 | 一次（Root） | 私有雲、內網、短效 | 需要 CA 高可用 |
+| Let's Encrypt（選修） | ACME | 自動 | 不用 | 對外公開網站 | 內網名稱、離線環境 |
+| K8s cert-manager | ACME / CA issuer | 自動，含部署 | 一次 | 已在 K8s 上 | 單機 Docker（過重） |
+
+再回答：
+
+1. SMARTFA 私有雲：工廠內網、可能斷網、有 Edge 設備。你會選哪個組合？CA 放在哪裡？
+2. 憑證壽命設多長？依據是什麼（CA 可停機時間、換發機制可靠度、撤銷能力）？
+3. Root 怎麼派發到客戶的每一台電腦與平板？
+
+## 選修：GCP 與 Let's Encrypt 公有憑證
+
+<CardGrid>
+  <Card title="私有實驗搬到 GCP" icon="laptop">
+    維持 `LAB_BIND=127.0.0.1`，用 SSH tunnel 存取 4321 / 8080 / 8443。不開任何防火牆。
+  </Card>
+  <Card title="公有憑證練習" icon="seti:lock">
+    需要自己的網域、DNS A 記錄、開放 TCP 80 / 443。先 staging 再 live。
+  </Card>
+</CardGrid>
+
+```mermaid
+sequenceDiagram
+  participant C as Certbot（VM）
+  participant LE as Let's Encrypt
+  participant DNS as 公開 DNS
+  participant N as Nginx（VM :80）
+  C->>LE: newOrder: lab.example.com
+  LE-->>C: http-01 token
+  C->>N: 寫入 webroot
+  LE->>DNS: lab.example.com A ?
+  DNS-->>LE: VM 公開 IP
+  LE->>N: GET http://lab.example.com/.well-known/acme-challenge/token（從 Internet）
+  N-->>LE: token
+  LE-->>C: 憑證（R10 / R11 → ISRG Root X1）
+```
+
+和第四章的圖幾乎一樣，差別只在：CA 在 Internet 上、驗證透過公開 DNS 與 Internet 進來。這就是「私有 CA = 自己的 Let's Encrypt」的意思。
+
+<Steps>
+
+1. 讀完 [GCP 原始手冊](/reference/05-gcp-public/)，建立獨立 project 與**預算告警**。
+2. Compute Engine 建 VM（Ubuntu LTS、e2-small 即可），安裝 Docker，clone repo。
+3. 設定 DNS A 記錄指向 VM IP，防火牆只開 80 / 443，SSH 限制來源或用 IAP。
+4. `.env` 改 `LAB_BIND=0.0.0.0`、`HTTP_PORT=80`、`HTTPS_PORT=443`。
+5. `./lab public YOUR.DOMAIN YOUR_EMAIL staging` → 確認成功 → 再 `live`。
+6. 在自己電腦上 `curl https://YOUR.DOMAIN/api/connection`，**不需要任何 --cacert**。
+7. 要讓 Observer 測公開網域：`.env` 設 `LAB_PUBLIC_HOST`，重跑 `./lab portal`，選「公開網域」+「系統」。
+8. 做完：`./lab down`、刪除 VM、磁碟、靜態 IP、防火牆規則，確認 Billing。
+
+</Steps>
+
+<Aside type="danger">
+教學網站 4321 永遠只綁 127.0.0.1，即使在 GCP 也用 SSH tunnel。不要開放 step-ca 9000 或 API 3000。mTLS 與私有 CA 階段不要對 Internet 開放。
+</Aside>
+
+## ⑨ Git Checkpoint · v1.0.0
+
+**驗收條件：**
+
+- [ ] 五個故障演練都能在不看答案的情況下定位。
+- [ ] 完成 ⑧ 架構比較與三個問題，寫在 `notes/06-operations.md`。
+- [ ] 整理一份自己的排查流程（可以是決策樹的改寫）。
+- [ ] 若未做 GCP，在紀錄中註明「選修未驗證」。
+
+```bash
+cp notes/TEMPLATE.md notes/06-operations.md
+git add notes/ && git diff --cached --name-only
+git commit -m "docs(notes): chapter 06 operations and architecture comparison"
+git tag v1.0.0
+```
+
+到這裡，這個 Repository 就是一本由你親手實作、能重現每一種憑證架構與故障情境的技術手冊。

@@ -1,0 +1,296 @@
+---
+title: 05 · mTLS 與設備身分
+description: 讓 Server 也驗證客戶端。重現 ATAK Android 匯入 P12 的概念，延伸到 SMB Edge 設備身分。
+---
+import { Aside, Steps, Tabs, TabItem, Badge } from '@astrojs/starlight/components';
+import Concept from '../../components/Concept.astro';
+import Observer from '../../components/Observer.astro';
+
+<Badge text="v0.5.0 · Device Identity" variant="note" /> <Badge text="60–90 分鐘" />
+
+**本章結束時，你可以：**
+
+- 說明 TLS 與 mTLS 的握手差異：多了哪兩個訊息。
+- 用同一個 CA 簽發**設備憑證**，並說明它和網站憑證的差別（EKU、SAN）。
+- 製造五種被拒絕的情境，看懂 Nginx 給的錯誤。
+- 解釋 P12 裡裝了什麼，以及 ATAK 為什麼要匯入「兩個檔案」。
+- 分清楚**身分驗證（authentication）**與**授權（authorization）**。
+
+---
+
+## ① Why · 為什麼需要它？
+
+前四章都在回答「**客戶端怎麼確認 Server 是真的**」。但在設備場景裡，Server 同樣需要問：
+
+> 連進來的這台，真的是 SMB Edge 01 嗎？
+
+傳統做法是帳號密碼或 API Token，問題是：
+
+- 密碼可以被複製、轉傳、寫在設定檔裡，**無法綁定到某一台設備**。
+- 驗證發生在 HTTP 層：任何人都能先完成 TLS 連線，再嘗試猜密碼。
+
+**mTLS（mutual TLS）**讓客戶端在 TLS 握手時出示自己的憑證，並用私鑰證明持有。沒有合法憑證的連線，**連 HTTP 請求都送不到 API**。ATAK Server 要求 Android 匯入 `.p12`，正是這個原因。
+
+## ② Concept · 誰可以連進來？
+
+<Concept kind="identity" />
+
+每一個選項都對應 ⑦ 的一個真實實驗。注意 `$ssl_client_verify` 的值：Nginx 就是用它告訴後端驗證結果。
+
+### TLS vs. mTLS 握手
+
+```mermaid
+sequenceDiagram
+  participant C as Edge 設備（edge-01）
+  participant N as Nginx（ssl_verify_client on）
+  C->>N: ClientHello
+  N-->>C: ServerHello + 伺服器憑證鏈
+  rect rgba(24,116,92,.12)
+  N-->>C: CertificateRequest（可接受的 CA：Lab Root CA）
+  end
+  Note over C: 驗證伺服器（第二章的四項檢查）
+  rect rgba(24,116,92,.12)
+  C->>N: Certificate：edge-01 cert + Issuing CA
+  C->>N: CertificateVerify：用 edge-01 私鑰簽署握手內容
+  end
+  Note over N: 用 client-ca.pem 驗證鏈<br/>檢查期限、EKU = clientAuth<br/>驗證 CertificateVerify 簽章
+  C->>N: Finished
+  N->>N: $ssl_client_verify = SUCCESS<br/>$ssl_client_s_dn = CN=edge-01
+```
+
+綠色框是 mTLS 多出來的部分。**CertificateVerify** 很關鍵：光是出示憑證不夠（憑證是公開的），必須用對應的私鑰簽名，才能證明「我就是這張憑證的主人」。
+
+### 網站憑證 vs. 設備憑證
+
+| 欄位 | web.lab.test（第三章） | edge-01（本章） |
+| --- | --- | --- |
+| Issuer | Lab Issuing CA | Lab Issuing CA（同一個 CA） |
+| extendedKeyUsage | `serverAuth` | `clientAuth` |
+| SAN | `DNS:web.lab.test` | `URI:urn:certificate-lab:device:edge-01` |
+| 誰持有私鑰 | Nginx | 設備本身 |
+| 誰驗證它 | 客戶端（用 root.crt） | Nginx（用 client-ca.pem） |
+
+## ③ Architecture · 本章的設定
+
+```mermaid
+flowchart LR
+  subgraph DEV["設備端"]
+    E1["edge-01<br/>privkey.pem + fullchain.pem<br/>或 edge-01.p12"]
+    TS1["truststore<br/>root.crt"]
+  end
+  subgraph NG["Nginx（mtls.conf）"]
+    P80[":80 → 403<br/>（只保留 ACME challenge）"]
+    P443[":443 ssl_verify_client on<br/>ssl_client_certificate client-ca.pem<br/>ssl_verify_depth 2"]
+  end
+  API["API<br/>讀 X-Lab-Client-Subject"]
+  E1 -- "出示身分" --> P443
+  TS1 -. "驗證伺服器" .-> P443
+  P443 -- "SUCCESS 才轉發<br/>+ X-Lab-Client-*" --> API
+  X["未帶憑證 / 走 HTTP"] -- "×" --> P80
+```
+
+`./lab mtls` 會**切回第三章的 OpenSSL CA**：重簽網站憑證，並把 `root.crt` 複製成 `runtime/tls/client-ca.pem`。也就是「同一個 Root 同時用來驗證網站與設備」。
+
+## ④ Implementation · 關鍵設定
+
+<Tabs>
+<TabItem label="nginx/mtls.conf">
+```nginx
+server {
+    listen 80 default_server;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/acme; }
+    location / { return 403; }                         # 不讓 HTTP 繞過 mTLS
+}
+server {
+    listen 443 ssl default_server;
+    ssl_certificate        /etc/lab/tls/fullchain.pem;
+    ssl_certificate_key    /etc/lab/tls/privkey.pem;
+    ssl_client_certificate /etc/lab/tls/client-ca.pem; # 信任哪個 CA 簽的設備
+    ssl_verify_client      on;                         # 必須出示
+    ssl_verify_depth       2;                          # leaf → issuing → root
+    include /etc/nginx/conf.d/routes.inc;
+}
+```
+`ssl_verify_client` 還有 `optional`：沒帶憑證也放行，讓後端依 `$ssl_client_verify` 決定。適合「部分路徑需要設備身分」的情境。
+</TabItem>
+<TabItem label="scripts/pki.sh client">
+```bash
+# 與 server 共用同一段程式，差別只在：
+usage=clientAuth
+san="URI:urn:certificate-lab:device:$name"
+dir=runtime/pki/clients/$name
+# ...
+openssl verify -purpose sslclient -CAfile root.crt -untrusted ca.crt cert.pem
+```
+</TabItem>
+<TabItem label="scripts/pki.sh p12">
+```bash
+openssl pkcs12 -export \
+  -inkey   clients/edge-01/privkey.pem \    # 設備私鑰
+  -in      clients/edge-01/cert.pem \       # 設備憑證
+  -certfile issuing/ca.crt \                # 中繼（讓 Server 能建鏈）
+  -name edge-01 -out clients/edge-01/edge-01.p12   # 會問匯出密碼
+```
+P12（PKCS#12）是一個**加密的容器**，把私鑰與憑證鏈打包成單一檔案，方便匯入手機或瀏覽器。
+</TabItem>
+<TabItem label="routes.conf → API">
+```nginx
+proxy_set_header X-Lab-Client-Verify  $ssl_client_verify;   # SUCCESS / NONE / FAILED:原因
+proxy_set_header X-Lab-Client-Subject $ssl_client_s_dn;     # CN=edge-01
+proxy_set_header X-Lab-Client-Serial  $ssl_client_serial;
+```
+API 用這些 header 知道「是哪一台」。因為 `proxy_set_header` 會**覆寫**客戶端送來的同名 header，偽造無效。前提是 API 只能從 Nginx 存取。
+</TabItem>
+</Tabs>
+
+## ⑤ Experiment · 動手做
+
+<Aside type="caution">
+先確認第四章的 cron 已移除，且第三章的 OpenSSL CA 存在（`runtime/pki/root/root.crt`）。
+</Aside>
+
+<Steps>
+
+1. **簽發兩台設備的憑證**
+
+   ```bash
+   ./lab client edge-01
+   ./lab client edge-02
+   openssl x509 -in runtime/pki/clients/edge-01/cert.pem -noout -subject -issuer -ext extendedKeyUsage,subjectAltName
+   ```
+
+   應看到 `TLS Web Client Authentication` 與 `URI:urn:certificate-lab:device:edge-01`。
+
+2. **啟用 mTLS**
+
+   ```bash
+   ./lab mtls
+   ```
+
+3. **沒帶憑證**
+
+   ```bash
+   R="--resolve web.lab.test:8443:127.0.0.1"; ROOT=runtime/pki/root/root.crt
+   curl -s $R --cacert $ROOT https://web.lab.test:8443/api/connection | head -5
+   # <title>400 No required SSL certificate was sent</title>
+   ```
+
+   TLS 握手其實完成了（`ssl_verify_client on` 在 Nginx 中以 HTTP 400 回應），但請求**沒有到 API**。
+
+4. **帶 edge-01 的身分**
+
+   ```bash
+   C=runtime/pki/clients
+   curl -s $R --cacert $ROOT \
+     --cert $C/edge-01/fullchain.pem --key $C/edge-01/privkey.pem \
+     https://web.lab.test:8443/api/connection
+   ```
+
+   ```json
+   {"protocol":"https","tlsVersion":"TLSv1.3","clientVerification":"SUCCESS",
+    "clientSubject":"CN=edge-01","clientSerial":"3A9F...", ...}
+   ```
+
+   換成 edge-02，`clientSubject` 與 `clientSerial` 隨之改變。
+
+5. **HTTP 不能繞過**
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/api/connection   # 403
+   ```
+
+6. **偽造 header 無效**
+
+   ```bash
+   curl -s $R --cacert $ROOT --cert $C/edge-01/fullchain.pem --key $C/edge-01/privkey.pem \
+     -H 'X-Lab-Client-Subject: CN=admin' https://web.lab.test:8443/api/connection | grep -o '"clientSubject":"[^"]*"'
+   # "clientSubject":"CN=edge-01"
+   ```
+
+7. **匯出 P12 並檢查內容**
+
+   ```bash
+   ./lab p12 edge-01                                         # 設定匯出密碼
+   openssl pkcs12 -in $C/edge-01/edge-01.p12 -info -nokeys   # 輸入密碼；只列憑證
+   ```
+
+   應看到兩張憑證（edge-01、Lab Issuing CA）與一把加密的私鑰。
+
+8. **（選做）用瀏覽器測試**
+
+   建立一個**獨立的** Firefox profile（`firefox -P`），匯入 `edge-01.p12`（你的憑證）與 `root.crt`（憑證機構），開 `https://web.lab.test:8443`。瀏覽器會跳出「選擇憑證」，實驗目標頁面會顯示 `CN=edge-01`。做完刪除 profile。
+
+</Steps>
+
+### 對應 ATAK：為什麼要匯入兩個檔案
+
+| ATAK 設定 | 內容 | 本 Lab | 用途 |
+| --- | --- | --- | --- |
+| Client certificate（`.p12`） | 設備私鑰 + 設備憑證 + 中繼 | `edge-01.p12` | 證明「我是誰」給 Server |
+| Truststore（`.p12` 或 `.pem`） | CA 的 Root 公開憑證 | `root.crt` | 確認「Server 是真的」 |
+
+兩個方向各需要一份，這就是 mTLS 的「mutual」。
+
+## ⑥ Observe · Observer 為什麼會失敗
+
+Observer **沒有任何客戶端私鑰**，所以本章的預期結果是：
+
+- HTTPS（嚴格）：HTTP 400，API 未接受。
+- HTTP：403。
+- 線上憑證：仍然讀得到伺服器憑證（診斷握手不需要客戶端身分）。
+
+這不是 Observer 壞了，而是 mTLS 生效的證據。合法設備的成功情境請用 ⑤-4 的 curl 或 ⑤-8 的瀏覽器驗證。
+
+<Observer defaultTrust="manual" />
+
+## ⑦ Break it · 五種拒絕
+
+```bash
+R="--resolve web.lab.test:8443:127.0.0.1"; ROOT=runtime/pki/root/root.crt; C=runtime/pki/clients
+try() { curl -s $R --cacert $ROOT "$@" https://web.lab.test:8443/api/connection | grep -oE '<title>[^<]*|"clientVerification":"[^"]*"'; }
+```
+
+| # | 指令 | 預期 | 原因 |
+| --- | --- | --- | --- |
+| 1 | `try` | `400 No required SSL certificate was sent` | 沒出示憑證 |
+| 2 | `try --cert runtime/pki/self/fullchain.pem --key runtime/pki/self/privkey.pem` | `400 The SSL certificate error` | 不是 Lab Root 簽的 |
+| 3 | `try --cert runtime/pki/server/web.lab.test/fullchain.pem --key runtime/pki/server/web.lab.test/privkey.pem` | `400 The SSL certificate error` | 同一個 CA，但 EKU 是 serverAuth |
+| 4 | `try --cert $C/edge-01/fullchain.pem --key $C/edge-02/privkey.pem` | curl 本地錯誤：私鑰與憑證不符 | 拿到別人的憑證沒用，需要私鑰 |
+| 5 | `./lab client edge-03 1`，隔天再用 edge-03 | `400 The SSL certificate error` | 過期（或用 `openssl verify -attime` 模擬） |
+
+失敗細節可看 Nginx log：
+
+```bash
+docker compose logs proxy --since 5m | grep -iE 'client SSL certificate|verify'
+```
+
+<Aside type="danger" title="重新簽發 ≠ 撤銷">
+再跑一次 `./lab client edge-01` 會產生新的 edge-01 憑證，但**舊的那張仍然有效**，直到過期為止。如果一台平板遺失，本 Lab 沒有辦法讓它的憑證立即失效。正式環境需要 CRL / OCSP（`ssl_crl`），或在 API 端維護 serial 黑名單，或使用很短的憑證壽命。
+</Aside>
+
+## ⑧ Reflection · 回頭想想
+
+1. mTLS 驗證通過，代表 edge-01 可以「關閉某台機台」嗎？身分驗證和授權應該分別在哪一層做？
+2. 現場一台平板遺失了，本 Lab 的架構下你能做什麼？要加什麼才能做得更好？
+3. 網站憑證與設備憑證都由同一個 Issuing CA 簽發。拆成兩個 Intermediate（Server CA / Device CA）有什麼好處？
+4. P12 的匯出密碼通常要和檔案一起交給現場人員。這個密碼保護了什麼，沒保護什麼？
+
+**對應實務：** ATAK Server 的 client cert enrollment、SMB Edge 對中央 Server 的身分驗證，都是本章模型。差別在正式環境多了「設備註冊」與「撤銷」。
+
+## ⑨ Git Checkpoint · v0.5.0
+
+**驗收條件：**
+
+- [ ] 無憑證、錯 CA、錯 EKU 三種都被拒。
+- [ ] edge-01 / edge-02 的 `clientSubject` 正確顯示，偽造 header 無效。
+- [ ] HTTP :8080 回 403。
+- [ ] 能說明 P12 內容與 ATAK 兩個匯入檔案的對應。
+
+```bash
+cp notes/TEMPLATE.md notes/05-mtls.md
+git add notes/05-mtls.md
+git diff --cached --name-only | grep -E '\.(p12|pfx|key|pem)$' && echo "!!! 停下來" || true
+git commit -m "docs(notes): chapter 05 mTLS device identity" && git tag v0.5.0
+```
+
+更多負向測試見 [原始操作手冊 04](/reference/04-mtls/)。

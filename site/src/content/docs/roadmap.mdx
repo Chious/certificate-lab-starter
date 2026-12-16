@@ -1,0 +1,86 @@
+---
+title: 學習路線
+description: 逐步完成六個章節，讓 Git 留下實際的學習成果。
+---
+import { Aside, Steps } from '@astrojs/starlight/components';
+import Roadmap from '../../components/Roadmap.astro';
+
+**目標：** 從「申請 SSL 並把 80 改成 443」，進階到能解釋**誰簽發、誰信任、誰使用、誰換發**，以及如何證明新憑證真的生效。預估 6–10 小時（不含 GCP 選修）。
+
+## 版本里程碑
+
+```mermaid
+timeline
+  title Certificate Lab 學習里程碑
+  v0.1.0 HTTP Playground : Nginx reverse proxy : TLS termination : 自簽憑證
+  v0.2.0 Trust Explorer : trust store : 四項驗證 : 錯誤訊息對照
+  v0.3.0 Private PKI : OpenSSL 兩層 CA : CSR / SAN / fullchain : Root 離線
+  v0.4.0 Certificate Automation : step-ca + Certbot : HTTP-01 : 換發與 CA 停機
+  v0.5.0 Device Identity : mTLS : clientAuth : P12 / ATAK
+  v1.0.0 Private Cloud Lab : 故障演練 : 架構比較 : GCP 選修
+```
+
+<Roadmap />
+
+## 開始之前
+
+第一次只需要 Docker Compose v2、Bash、OpenSSL 3、curl，以及能拉取 images 的網路。從 Repository 根目錄執行：
+
+```bash
+cp -n .env.example .env
+./lab portal      # 教學網站 http://127.0.0.1:4321
+./lab http        # 實驗目標 http://127.0.0.1:8080
+```
+
+先讀 [整體架構](/architecture/)，了解教學網站、Observer 與實驗目標的關係，再進入第一章。
+
+## 每章都用同樣的九個步驟
+
+| 步驟 | 內容 | 你要做的事 |
+| --- | --- | --- |
+| ① Why | 這個機制解決什麼問題？ | 讀，對照自己過去的經驗（NPM、SMARTFA、ATAK） |
+| ② Concept | 白話解釋 + 互動模擬 | 操作概念模擬，**先預測結果再切換** |
+| ③ Architecture | 本章的架構圖與時序圖 | 看懂每一個箭頭代表什麼 |
+| ④ Implementation | 本章用到的設定與程式 | **打開檔案讀過**，不要只執行 |
+| ⑤ Experiment | 逐步操作，附預期輸出 | 執行並比對輸出 |
+| ⑥ Observe | Observer 即時探測 | 比較操作前後的差異 |
+| ⑦ Break it | 故意製造錯誤 | 記下錯誤訊息原文與原因 |
+| ⑧ Reflection | 反思問題 + 工作對應 | 寫進 `notes/` |
+| ⑨ Git Checkpoint | 驗收清單 + commit + tag | 全部勾完才勾 Roadmap |
+
+<Aside title="為什麼不讓 Agent 一次做完？">
+所有程式碼都已經在 Repository 裡，但每一章只會用到其中一小塊。照順序走，讓「看懂一塊 → 弄壞一塊 → 修好一塊」成為 Git 歷史，比一次擁有全部功能更有價值。
+</Aside>
+
+## 學習紀錄與 Git
+
+<Steps>
+
+1. 每章開始前：`cp notes/TEMPLATE.md notes/0X-<name>.md`
+2. 實驗中：只貼**去識別化**的輸出（serial、fingerprint、錯誤訊息），不貼私鑰或密碼。
+3. 章節結束：完成 ⑨ 的驗收清單。
+4. 提交前：`git diff --cached --name-only`，確認沒有 `runtime/`、`.env`、`*.key`、`*.pem`、`*.p12`。
+5. `git commit` → `git tag v0.X.0`
+
+</Steps>
+
+## 名詞表
+
+| 名詞 | 白話 | 在哪一章 |
+| --- | --- | --- |
+| TLS termination | Proxy 負責解密，後端仍是 HTTP | 01 |
+| Trust store | 客戶端預先信任的根憑證清單 | 02 |
+| SAN | 憑證適用的 DNS 名稱或 IP（名稱檢查真正看的地方） | 02 |
+| Fingerprint | 整張憑證的 SHA-256，用來判斷「是不是同一張」 | 02 |
+| Root CA | 信任起點；私鑰應離線 | 03 |
+| Intermediate CA | 被 Root 授權、日常簽發的 CA | 03 |
+| CSR | 包含公鑰與申請資訊的申請書；不含私鑰 | 03 |
+| Fullchain | Leaf + Intermediate，不含 Root | 03 |
+| Basic Constraints | `CA:TRUE/FALSE` 與 `pathlen`，決定能不能簽別人 | 03 |
+| ACME | 自動申請與換發憑證的協定（RFC 8555） | 04 |
+| HTTP-01 | CA 透過 HTTP 讀取 token 來確認你控制網域 | 04 |
+| Lineage | Certbot 對同一張憑證歷次換發的管理單位 | 04 |
+| mTLS | 伺服器與客戶端互相驗證憑證 | 05 |
+| EKU | `serverAuth` / `clientAuth`，限制憑證用途 | 05 |
+| PKCS#12 / P12 | 加密打包私鑰與憑證鏈的單一檔案 | 05 |
+| CRL / OCSP | 撤銷清單 / 線上撤銷查詢（本 Lab 未實作） | 06 |

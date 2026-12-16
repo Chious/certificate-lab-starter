@@ -1,0 +1,76 @@
+name: certificate-lab
+services:
+  api:
+    image: node:22-alpine
+    working_dir: /app
+    command: [node, server.mjs]
+    user: node
+    read_only: true
+    volumes:
+      - ./server:/app:ro
+    networks: [lab]
+  proxy:
+    image: nginx:1.28-alpine
+    depends_on: [api]
+    ports:
+      - "${LAB_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:80"
+      - "${LAB_BIND:-127.0.0.1}:${HTTPS_PORT:-8443}:443"
+    volumes:
+      # runtime/ 由 ./lab 以目前使用者建立；create_host_path: false 避免 Docker 以 root 代建。
+      - { type: bind, source: ./runtime/nginx, target: /etc/nginx/conf.d, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./runtime/tls, target: /etc/lab/tls, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./runtime/challenge, target: /var/www/acme, read_only: true, bind: { create_host_path: false } }
+      - ./web:/usr/share/nginx/html:ro
+    networks:
+      lab:
+        aliases: [web.lab.test]
+  step-ca:
+    image: smallstep/step-ca:0.29.0
+    profiles: [acme]
+    environment:
+      DOCKER_STEPCA_INIT_NAME: Certificate Lab ACME
+      DOCKER_STEPCA_INIT_DNS_NAMES: ca.lab.test
+      DOCKER_STEPCA_INIT_ACME: "true"
+    volumes:
+      - step-data:/home/step
+    networks:
+      lab:
+        aliases: [ca.lab.test]
+  certbot:
+    image: certbot/certbot:v5.11.0
+    profiles: [tools]
+    volumes:
+      - { type: bind, source: ./runtime/acme, target: /etc/letsencrypt, bind: { create_host_path: false } }
+      - { type: bind, source: ./runtime/challenge, target: /var/www/acme, bind: { create_host_path: false } }
+      - { type: bind, source: ./runtime/trust, target: /trust, read_only: true, bind: { create_host_path: false } }
+    networks: [lab]
+  portal:
+    profiles: [learning]
+    build:
+      context: .
+      dockerfile: site/Dockerfile
+    depends_on: [observer]
+    ports:
+      - "127.0.0.1:${PORTAL_PORT:-4321}:80"
+    networks: [learning]
+  observer:
+    image: node:22-alpine
+    profiles: [learning]
+    working_dir: /app
+    command: [node, observer.mjs]
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      LAB_PUBLIC_HOST: "${LAB_PUBLIC_HOST:-}"
+      TRUST_DIR: /trust
+    volumes:
+      - ./observer:/app:ro
+      - { type: bind, source: ./runtime/observer-trust, target: /trust, read_only: true, bind: { create_host_path: false } }
+    networks: [learning, lab]
+networks:
+  lab:
+  learning:
+volumes:
+  step-data:

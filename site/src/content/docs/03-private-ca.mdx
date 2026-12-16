@@ -1,0 +1,336 @@
+---
+title: 03 · 建立兩層私有 CA
+description: 用 OpenSSL 親手建立 Root CA 與 Intermediate CA，重現 SMARTFA 的手動簽發流程。
+---
+import { Aside, Steps, Tabs, TabItem, Badge, FileTree } from '@astrojs/starlight/components';
+import Concept from '../../components/Concept.astro';
+import Observer from '../../components/Observer.astro';
+
+<Badge text="v0.3.0 · Private PKI" variant="note" /> <Badge text="90–120 分鐘" />
+
+**本章結束時，你可以：**
+
+- 不靠任何工具，用 OpenSSL 建立 Root → Intermediate → Leaf 三層憑證。
+- 解釋為什麼要兩層，以及 Root 私鑰為什麼要離線。
+- 分清楚 `.key`、`.csr`、`.crt`、`cert.pem`、`fullchain.pem`、`privkey.pem` 各是什麼。
+- 製造並辨識三種失敗：錯的根、錯的名稱、缺中繼。
+
+---
+
+## ① Why · 為什麼需要它？
+
+第二章的結論是：內網服務只能用私有 CA。最簡單的私有 CA 是**一層**：一把 Root 私鑰直接簽所有網站憑證。問題是：
+
+- Root 私鑰每次簽發都要拿出來用 → 它必須放在線上、有人能碰到。
+- 一旦外洩，攻擊者可以簽出任何名稱的憑證，而且**所有客戶端都信任**。補救方式只有：換 Root，並到每一台客戶端重新安裝。
+
+**兩層架構**把「信任」和「日常簽發」拆開：
+
+| | Root CA | Intermediate（Issuing）CA |
+| --- | --- | --- |
+| 做什麼 | 只簽 Intermediate，一輩子簽幾次 | 每天簽網站與設備憑證 |
+| 私鑰在哪 | 簽完就離線（加密 USB、保險箱） | 線上，給簽發流程使用 |
+| 外洩的後果 | 災難：所有客戶端都要換 Root | 用 Root 撤換這個 Intermediate，客戶端不用動 |
+| 有效期（本 Lab / 公司常見） | 10 年 / 20 年 | 5 年 / 10 年 |
+
+SMARTFA 現行的 OpenSSL 腳本，就是這個模型。
+
+## ② Concept · 憑證鏈
+
+<Concept kind="chain" />
+
+展開每一張卡片，注意幾個關鍵欄位：
+
+- **`CA:TRUE` / `CA:FALSE`**：只有 `CA:TRUE` 的憑證可以簽別人。Leaf 一定是 `CA:FALSE`。
+- **`pathlen`**：Root 的 `pathlen:1` 表示底下最多再一層 CA；Intermediate 的 `pathlen:0` 表示它不能再授權別的 CA。即使 Intermediate 私鑰外洩，攻擊者也無法自己開分店。
+- **`keyUsage: keyCertSign`**：允許簽發憑證。Leaf 只有 `digitalSignature, keyEncipherment`。
+
+### CSR：申請書，不是憑證
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant S as 網站（申請者）
+  participant I as Issuing CA
+  S->>S: openssl genpkey → privkey.pem（私鑰從不離開）
+  S->>S: openssl req -new → request.csr<br/>（公鑰 + CN，用私鑰自簽以證明持有）
+  S->>I: 送出 request.csr（可以公開）
+  Note over I: 檢查申請者是否有權使用這個名稱<br/>（本 Lab 跳過，第四章由 ACME 自動做）
+  I->>I: openssl x509 -req + extensions.cnf<br/>加上 SAN、EKU、CA:FALSE、期限<br/>用 ca.key 簽名
+  I-->>S: cert.pem
+  S->>S: cat cert.pem ca.crt > fullchain.pem
+  S->>S: 部署 fullchain.pem + privkey.pem 到 Nginx
+```
+
+**關鍵觀念：** CA 從頭到尾都沒看到網站的私鑰。CSR 只有公鑰。這也是為什麼「把私鑰寄給 CA 幫忙簽」是錯誤做法。
+
+## ③ Architecture · 本章的檔案流向
+
+```mermaid
+flowchart TB
+  subgraph OFF["離線（理想狀態）"]
+    RK["root.key<br/>AES-256 加密"]
+  end
+  subgraph PKI["runtime/pki/（host）"]
+    RC["root/root.crt<br/>公開"]
+    IK["issuing/ca.key"]
+    IC["issuing/ca.crt"]
+    subgraph SRV["server/web.lab.test/"]
+      PK["privkey.pem"]
+      CSR["request.csr"]
+      CRT["cert.pem"]
+      FC["fullchain.pem"]
+    end
+  end
+  subgraph TLS["runtime/tls/ → 容器 /etc/lab/tls"]
+    TFC["fullchain.pem"]
+    TPK["privkey.pem"]
+  end
+  NGX["Nginx :443"]
+  OBS["runtime/observer-trust/manual.crt"]
+  RK -- "簽一次（ca-init）" --> IC
+  IK -- "簽 CSR（manual）" --> CRT
+  PK --> CSR --> CRT
+  CRT --> FC
+  IC --> FC
+  FC -- "install_pair 比對公鑰" --> TFC
+  PK --> TPK
+  TFC --> NGX
+  TPK --> NGX
+  RC -. "publish_trust（只有公開根）" .-> OBS
+```
+
+## ④ Implementation · 逐段讀 `scripts/pki.sh`
+
+<Tabs>
+<TabItem label="1. Root CA">
+```bash
+# 3072-bit RSA，用 AES-256 加密存檔（會問密碼）
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -aes-256-cbc \
+  -out runtime/pki/root/root.key
+
+# 自簽 10 年的 Root 憑證：Issuer = Subject = Lab Root CA
+openssl req -new -x509 -key root.key -sha256 -days 3650 -subj '/CN=Lab Root CA' \
+  -addext 'basicConstraints=critical,CA:TRUE,pathlen:1' \
+  -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+  -addext 'subjectKeyIdentifier=hash' -out root.crt
+```
+Root 是整個 PKI 中**唯一**自簽的 CA 憑證。
+</TabItem>
+<TabItem label="2. Intermediate">
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out issuing/ca.key
+openssl req -new -key issuing/ca.key -subj '/CN=Lab Issuing CA' -out issuing/ca.csr
+
+# extensions.cnf：CA:TRUE, pathlen:0, keyCertSign, authorityKeyIdentifier
+openssl x509 -req -in issuing/ca.csr \
+  -CA root/root.crt -CAkey root/root.key \        # ← 唯一一次用到 Root 私鑰
+  -set_serial 0x$(openssl rand -hex 16) -days 1825 -sha256 \
+  -extfile issuing/extensions.cnf -out issuing/ca.crt
+```
+`authorityKeyIdentifier` 記錄「是哪一把 Root 簽的」，客戶端靠它在 trust store 中找到對應的根。
+</TabItem>
+<TabItem label="3. 網站憑證">
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out server/web.lab.test/privkey.pem
+openssl req -new -key privkey.pem -subj "/CN=web.lab.test" -out request.csr
+
+# extensions.cnf（每次動態產生）
+#   basicConstraints=critical,CA:FALSE
+#   keyUsage=critical,digitalSignature,keyEncipherment
+#   extendedKeyUsage=serverAuth
+#   subjectAltName=DNS:web.lab.test
+openssl x509 -req -in request.csr -CA issuing/ca.crt -CAkey issuing/ca.key \
+  -set_serial 0x$(openssl rand -hex 16) -days 7 -sha256 -extfile extensions.cnf -out cert.pem
+
+cat cert.pem issuing/ca.crt > fullchain.pem      # Leaf 在前、中繼在後，不含 Root
+openssl verify -purpose sslserver -CAfile root/root.crt -untrusted issuing/ca.crt cert.pem
+```
+**注意：** SAN 是在 CA 端用 `extensions.cnf` 加的，不是從 CSR 複製過來。CSR 裡寫什麼，最終由 CA 決定要不要採用。
+</TabItem>
+<TabItem label="4. 部署（./lab install_pair）">
+```bash
+# 部署前先確認憑證與私鑰是一對：比對兩邊導出的公鑰
+openssl x509 -in fullchain.pem -pubkey -noout > .cert.pub
+openssl pkey -in privkey.pem -pubout            > .key.pub
+cmp -s .cert.pub .key.pub || { echo 'Certificate and key mismatch'; exit 1; }
+
+install -m 644 fullchain.pem runtime/tls/fullchain.pem
+install -m 600 privkey.pem   runtime/tls/privkey.pem
+# 接著 mode tls：nginx -t → nginx -s reload
+```
+`nginx -t` 先驗證設定，失敗就不 reload，舊憑證繼續服務。這是換發不中斷的關鍵。
+</TabItem>
+</Tabs>
+
+### 檔案用途速查
+
+<FileTree>
+- runtime/pki/
+  - root/
+    - root.key **最機密**，加密，簽完中繼就該離線
+    - root.crt 公開，要派發給所有客戶端
+  - issuing/
+    - ca.key 機密，日常簽發使用
+    - ca.csr Intermediate 的申請書
+    - ca.crt 公開，放進 fullchain 給伺服器送出
+    - extensions.cnf
+  - server/web.lab.test/
+    - privkey.pem 機密，只給 Nginx
+    - request.csr 申請書，可公開
+    - cert.pem 只有 Leaf
+    - fullchain.pem Leaf + Intermediate，Nginx 用這個
+</FileTree>
+
+## ⑤ Experiment · 動手做
+
+<Steps>
+
+1. **建立 CA（會問 Root 私鑰密碼 3 次）**
+
+   ```bash
+   ./lab ca-init
+   openssl x509 -in runtime/pki/root/root.crt -noout -subject -issuer -dates -ext basicConstraints
+   openssl x509 -in runtime/pki/issuing/ca.crt -noout -subject -issuer -dates -ext basicConstraints
+   ```
+
+   Root 的 subject 與 issuer 相同；Intermediate 的 issuer 是 Root。
+
+2. **簽發 7 天網站憑證並部署**
+
+   ```bash
+   ./lab manual 7
+   ./lab inspect
+   ```
+
+   這次 `issuer=CN=Lab Issuing CA`，不再是自簽。記下 `serial` 與 `SHA256 Fingerprint`。
+
+3. **看看 Nginx 實際送出幾張憑證**
+
+   ```bash
+   openssl s_client -connect 127.0.0.1:8443 -servername web.lab.test -showcerts </dev/null 2>/dev/null \
+     | grep -E '^ *[0-9] s:|^ *i:'
+   #  0 s:CN=web.lab.test     i:CN=Lab Issuing CA
+   #  1 s:CN=Lab Issuing CA   i:CN=Lab Root CA
+   ```
+
+4. **用正確的根驗證**
+
+   ```bash
+   curl --resolve web.lab.test:8443:127.0.0.1 --cacert runtime/pki/root/root.crt \
+     https://web.lab.test:8443/api/connection
+   ```
+
+   只信任 Root 就夠了，Intermediate 由伺服器提供。
+
+5. **換發：根不變、Leaf 變**
+
+   ```bash
+   ./lab manual 7 && ./lab inspect
+   ```
+
+   serial 與 fingerprint 改變，但上一步的 curl 指令**不用改任何東西**仍然成功。這就是私有 CA 相對自簽最大的好處。
+
+6. **Root 私鑰離線演練**
+
+   ```bash
+   mkdir -p ~/offline-root && mv runtime/pki/root/root.key ~/offline-root/   # 模擬拔掉 USB
+   ./lab manual 7       # 仍然成功：日常簽發只需要 Intermediate
+   ./lab ca-init        # 會拒絕：CA exists; refusing overwrite
+   mv ~/offline-root/root.key runtime/pki/root/                              # 實驗後放回（或留在離線處）
+   ```
+
+</Steps>
+
+## ⑥ Observe · Chain Inspector
+
+信任來源預設為「OpenSSL Root CA」。探測後，「線上端點提供的憑證」區塊會列出 Leaf 與 Issuer，並顯示有效期進度條。
+
+- 執行 ⑤-5 前後各探測一次，「換發觀察紀錄」會出現兩筆不同的 fingerprint。
+- 切到「明確信任自簽 leaf」：用錯的根，錯誤碼 `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`。
+- 切到 `wrong.lab.test`：鏈正確、名稱錯誤，`ERR_TLS_CERT_ALTNAME_INVALID`。
+
+<Observer defaultTrust="manual" />
+
+## ⑦ Break it · 故意弄壞
+
+<Tabs>
+<TabItem label="A. 錯的根">
+```bash
+curl --resolve web.lab.test:8443:127.0.0.1 --cacert runtime/pki/self/fullchain.pem \
+  https://web.lab.test:8443/api/connection
+# curl: (60) SSL certificate problem: unable to get local issuer certificate
+```
+用第一章自簽憑證當根，找不到 `Lab Root CA`。
+</TabItem>
+<TabItem label="B. 缺中繼">
+```bash
+cp runtime/tls/fullchain.pem runtime/tls/fullchain.pem.bak
+cp runtime/pki/server/web.lab.test/cert.pem runtime/tls/fullchain.pem   # 只有 Leaf
+docker compose exec proxy nginx -t && docker compose exec proxy nginx -s reload
+
+curl --resolve web.lab.test:8443:127.0.0.1 --cacert runtime/pki/root/root.crt \
+  https://web.lab.test:8443/api/connection
+# curl: (60) SSL certificate problem: unable to get local issuer certificate
+
+./lab manual 7     # 恢復（或把 .bak 放回並 reload）
+rm -f runtime/tls/fullchain.pem.bak
+```
+注意錯誤訊息和 A **一模一樣**。這就是為什麼「unable to get local issuer」要同時懷疑「根沒裝」和「中繼沒送」。用 `openssl s_client -showcerts` 數憑證張數即可分辨。
+</TabItem>
+<TabItem label="C. 憑證與私鑰不成對">
+```bash
+# 模擬手動部署時拿錯私鑰：用 install_pair 的同一個比對方法
+openssl genpkey -algorithm RSA -out /tmp/other.key
+cmp <(openssl x509 -in runtime/pki/server/web.lab.test/cert.pem -pubkey -noout) \
+    <(openssl pkey -in /tmp/other.key -pubout) \
+  || echo "→ 不成對，./lab 會拒絕部署（Certificate and key mismatch）"
+rm -f /tmp/other.key
+```
+直接塞給 Nginx 的話，`nginx -t` 會報 `key values mismatch`，reload 失敗、舊憑證繼續服務。
+</TabItem>
+<TabItem label="D. 用 Leaf 去簽別人">
+```bash
+cd runtime/pki/server/web.lab.test
+openssl req -new -newkey rsa:2048 -nodes -keyout /tmp/evil.key -subj /CN=evil.lab.test -out /tmp/evil.csr
+openssl x509 -req -in /tmp/evil.csr -CA cert.pem -CAkey privkey.pem -days 1 -out /tmp/evil.crt
+openssl verify -CAfile ../../root/root.crt -untrusted fullchain.pem /tmp/evil.crt
+# error ... invalid CA certificate
+rm -f /tmp/evil.*; cd -
+```
+OpenSSL **能**產生這張憑證（簽名只是數學運算），但驗證時會因為上層是 `CA:FALSE` 而失敗。這正是 Basic Constraints 存在的理由。
+</TabItem>
+</Tabs>
+
+## ⑧ Reflection · 回頭想想
+
+1. 公司政策 Root 20 年、Intermediate 10 年、Leaf 825 天。如果 Intermediate 私鑰外洩，你要做哪些事？客戶端需要動嗎？
+2. 本 Lab 的 `ca.key` **沒有加密**。正式環境應該怎麼保護它？（密碼、HSM、權限、稽核）
+3. 為什麼 `fullchain.pem` 不放 Root？
+4. 本 Lab 的 CA 可以簽**任何名稱**。如果某個客戶的 Intermediate 被拿去簽了 `google.com`，會影響信任這個 Root 的客戶端嗎？（提示：搜尋 Name Constraints）
+
+**對應 SMARTFA 現行腳本：**
+
+| SMARTFA 步驟 | 本 Lab |
+| --- | --- |
+| 01–03 建 Root、Intermediate、簽 Server | `scripts/pki.sh init` / `server` |
+| 04–06 放憑證、改 Nginx、reload | `./lab` 的 `install_pair` + `mode tls` |
+| 07 驗證 | `./lab inspect` + `curl --cacert` |
+
+## ⑨ Git Checkpoint · v0.3.0
+
+**驗收條件：**
+
+- [ ] 正確 Root + 正確名稱成功；錯的根、錯的名稱、缺中繼三種失敗都親眼看過。
+- [ ] 換發前後 serial/fingerprint 不同，而 `root.crt` 的 fingerprint 不變。
+- [ ] Root 私鑰移出後仍可簽發 Leaf。
+- [ ] 能逐行解釋 `pki.sh` 的 `server` 段落。
+
+```bash
+cp notes/TEMPLATE.md notes/03-private-ca.md
+git add notes/03-private-ca.md
+git diff --cached --name-only | grep -E '\.(key|pem|crt|csr|p12)$' && echo "!!! 有憑證或私鑰被 staged，停下來" || true
+git commit -m "docs(notes): chapter 03 two-tier private CA" && git tag v0.3.0
+```
+
+詳細原始指令與瀏覽器實驗見 [原始操作手冊 02](/reference/02-manual-ca/)。

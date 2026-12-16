@@ -1,0 +1,190 @@
+---
+interface Props { kind: 'flow'|'trust'|'chain'|'renewal'|'identity' }
+const {kind}=Astro.props;
+const headings={flow:'請求如何經過 Proxy？每一段誰看得到內容？',trust:'客戶端怎麼決定「這個網站可以信任」？',chain:'誰簽發誰？伺服器要送出哪些憑證？',renewal:'憑證到期之前發生什麼？',identity:'誰可以連進 Server？Server 看到什麼？'};
+const chainCerts=[
+  {id:'root',name:'Lab Root CA',role:'信任起點（Trust Anchor）',fields:[['Subject','CN=Lab Root CA'],['Issuer','CN=Lab Root CA（自己簽自己）'],['有效期','10 年（-days 3650）'],['basicConstraints','critical, CA:TRUE, pathlen:1'],['keyUsage','keyCertSign, cRLSign'],['私鑰位置','root.key，AES-256 加密，簽完中繼就移到離線媒體'],['誰持有公開憑證','每一個要驗證網站的客戶端（trust store）']]},
+  {id:'issuing',name:'Lab Issuing CA',role:'中繼 CA · 日常簽發',fields:[['Subject','CN=Lab Issuing CA'],['Issuer','CN=Lab Root CA'],['有效期','5 年（-days 1825）'],['basicConstraints','critical, CA:TRUE, pathlen:0（不能再往下授權 CA）'],['keyUsage','keyCertSign, cRLSign'],['私鑰位置','ca.key，線上使用；外洩時只需撤換這一層'],['怎麼給客戶端','由伺服器隨 fullchain.pem 一起送出']]},
+  {id:'leaf',name:'web.lab.test',role:'Leaf · 網站憑證',fields:[['Subject','CN=web.lab.test'],['Issuer','CN=Lab Issuing CA'],['SAN','DNS:web.lab.test（瀏覽器只看這裡，不看 CN）'],['有效期','7 天（實驗用，故意很短）'],['basicConstraints','critical, CA:FALSE'],['extendedKeyUsage','serverAuth（只能當網站憑證）'],['私鑰位置','privkey.pem，只放在 Nginx']]},
+];
+---
+<lab-concept data-kind={kind} class="lab-panel" style="display:block">
+  <div class="lab-kicker">概念模擬 · 非即時資料</div>
+  <div class="lab-heading">{headings[kind]}</div>
+
+  {kind==='flow' && <>
+    <div class="lab-controls">
+      <label>外部協定<select data-choice><option value="http">HTTP（:8080 → 容器 :80）</option><option value="https">HTTPS（:8443 → 容器 :443）</option></select></label>
+    </div>
+    <div class="lab-flow">
+      <div class="lab-node">Browser / curl<small>你的電腦</small></div>
+      <div class="lab-link"><span data-edge>HTTP :80</span><strong>→</strong></div>
+      <div class="lab-node">Nginx<small data-middle>轉發</small></div>
+      <div class="lab-link">HTTP :3000<strong>→</strong></div>
+      <div class="lab-node">Node API<small>server.mjs</small></div>
+    </div>
+    <div class="lab-split">
+      <div class="lab-wire"><div class="lab-wire-title">第一段：Browser → Nginx（會經過 Wi-Fi、公司網路、ISP）</div><pre data-wire1></pre></div>
+      <div class="lab-wire"><div class="lab-wire-title">第二段：Nginx → API（只在 Docker network <code>lab</code> 內）</div><pre data-wire2></pre></div>
+    </div>
+  </>}
+
+  {kind==='trust' && <>
+    <div class="lab-controls">
+      <label>憑證來源<select data-choice><option value="public">公有 CA（如 Let's Encrypt）</option><option value="self">自簽 leaf</option><option value="private">私有 CA（OpenSSL / step-ca）</option></select></label>
+      <label class="lab-check"><input type="checkbox" data-trusted/> 客戶端已手動信任該私有根 / 自簽憑證</label>
+      <label class="lab-check"><input type="checkbox" data-name checked/> 連線名稱與 SAN 相符</label>
+      <label class="lab-check"><input type="checkbox" data-time checked/> 在有效期限內</label>
+    </div>
+    <div class="lab-chain">
+      <div class="lab-node">Client Trust Store<small data-store>OS / 瀏覽器內建約 150 個公有根</small></div>
+      <div class="lab-arrow" data-arrow>↓ 驗證</div>
+      <div class="lab-node" data-ca>公有 CA 信任鏈</div>
+      <div class="lab-arrow">↓ 驗證網站身分</div>
+      <div class="lab-node">web.lab.test<small>Server Certificate（示意）</small></div>
+    </div>
+    <ul class="lab-checks" data-checks></ul>
+  </>}
+
+  {kind==='chain' && <>
+    <div class="lab-controls">
+      <label>伺服器送出的鏈（Nginx ssl_certificate）<select data-choice><option value="full">fullchain.pem = Leaf + Intermediate</option><option value="missing">cert.pem = 只有 Leaf</option><option value="withroot">Leaf + Intermediate + Root</option></select></label>
+      <label class="lab-check"><input type="checkbox" data-trusted checked/> 客戶端信任 Lab Root CA（--cacert root.crt）</label>
+      <label class="lab-check"><input type="checkbox" data-name checked/> 用 web.lab.test 連線（取消 = wrong.lab.test）</label>
+    </div>
+    <div class="lab-certs">
+      {chainCerts.map((c,i)=><>
+        {i>0 && <div class="lab-arrow">{i===1?'↓ Root 私鑰簽署 Intermediate（只做一次）':'↓ Intermediate 私鑰簽署網站 CSR（每次換發）'}</div>}
+        <details class="lab-cert" data-cert={c.id} open={i===2}>
+          <summary><strong>{c.name}</strong> <span class="lab-muted">{c.role}</span> <span class="lab-badge" data-sent></span></summary>
+          <dl>{c.fields.map(([k,v])=><><dt>{k}</dt><dd>{v}</dd></>)}</dl>
+        </details>
+      </>)}
+    </div>
+    <ul class="lab-checks" data-checks></ul>
+  </>}
+
+  {kind==='renewal' && <>
+    <div class="lab-controls">
+      <label class="lab-range">已使用時間：<output data-hours>8</output> / 24 小時<input type="range" min="0" max="26" value="8" data-choice/></label>
+      <label class="lab-check"><input type="checkbox" data-trusted checked/> step-ca 可連線</label>
+      <label class="lab-check"><input type="checkbox" data-cron checked/> 已設定排程（cron 每小時 ./lab renew-private）</label>
+    </div>
+    <div class="lab-meter"><div class="lab-meter-window" title="換發窗口"></div><div class="lab-meter-now" data-now></div></div>
+    <div class="lab-muted lab-meter-scale"><span>0h 簽發</span><span>12h 進入換發窗口（Certbot ≥ 4.0：壽命 ≤ 10 天時剩 1/2）</span><span>24h notAfter</span></div>
+    <ol class="lab-timeline" data-timeline></ol>
+  </>}
+
+  {kind==='identity' && <>
+    <div class="lab-controls">
+      <label>客戶端<select data-choice>
+        <option value="valid">edge-01（Lab Issuing CA 簽發，clientAuth）</option>
+        <option value="none">一般瀏覽器 / curl，沒有帶憑證</option>
+        <option value="unknown">自簽憑證（不是同一個 CA）</option>
+        <option value="server">拿網站憑證當客戶端憑證（EKU=serverAuth）</option>
+        <option value="expired">edge-02，但憑證已過期</option>
+        <option value="http">改走 HTTP :8080 想繞過</option>
+      </select></label>
+    </div>
+    <div class="lab-flow">
+      <div class="lab-node">Edge 設備<small data-client>edge-01</small></div>
+      <div class="lab-link" data-hop1>Client cert<strong>→</strong></div>
+      <div class="lab-node">Nginx<small>ssl_verify_client on</small></div>
+      <div class="lab-link" data-edge>接受<strong>→</strong></div>
+      <div class="lab-node">API<small>業務授權另處理</small></div>
+    </div>
+    <dl class="lab-fields" data-fields></dl>
+  </>}
+
+  <div class="lab-result" data-result aria-live="polite"></div>
+  <p class="lab-muted">這裡只說明機制，並不改動 Nginx、信任庫或憑證。請用下方的操作指令進行實際實驗。</p>
+</lab-concept>
+<script>
+  type Check=[string,boolean,string];
+  class LabConcept extends HTMLElement {
+    connectedCallback(){
+      const choice=this.querySelector<HTMLInputElement|HTMLSelectElement>('[data-choice]')!;
+      const box=(n:string)=>this.querySelector<HTMLInputElement>(`[data-${n}]`);
+      const result=this.querySelector<HTMLElement>('[data-result]')!;
+      const set=(selector:string,text:string)=>{const node=this.querySelector(selector);if(node)node.textContent=text;};
+      const el=(tag:string,text:string,cls?:string)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
+      const checks=(list:Check[])=>{const ul=this.querySelector('[data-checks]');if(!ul)return;ul.replaceChildren(...list.map(([label,ok,detail])=>{const li=el('li','');li.dataset.state=ok?'ok':'fail';li.append(el('strong',`${ok?'✓':'×'} ${label}`),el('span',detail));return li;}));};
+      const fields=(rows:[string,string][])=>{const dl=this.querySelector('[data-fields]');if(!dl)return;dl.replaceChildren();for(const [k,v] of rows)dl.append(el('dt',k),el('dd',v));};
+      const update=()=>{
+        const v=choice.value; let ok=true,msg='';
+        const t=!!box('trusted')?.checked, name=box('name')?.checked??true, time=box('time')?.checked??true;
+        switch(this.dataset.kind){
+          case 'flow':{
+            const s=v==='https';
+            set('[data-edge]',s?'HTTPS :443':'HTTP :80');set('[data-middle]',s?'TLS termination：解密':'轉發');
+            set('[data-wire1]',s?'16 03 03 00 7a 02 00 00 76 03 03 9c 4e ...\n(TLS 1.3 加密資料，竊聽者只看得到\n 目的 IP、port 與 SNI: web.lab.test)':'GET /api/connection HTTP/1.1\nHost: web.lab.test\nCookie: session=...\n\n(明文，路上任何人都看得到、改得了)');
+            set('[data-wire2]',`GET /api/connection HTTP/1.1\nHost: web.lab.test\nX-Lab-Protocol: ${s?'https':'http'}\nX-Lab-TLS: ${s?'TLSv1.3':''}\n\n(永遠是 HTTP 明文；API 不需要私鑰)`);
+            ok=s;msg=s?'Browser → Nginx 已加密並驗證網站身分；Nginx 解密後以 HTTP 轉給 API。API 只能從 Nginx 加上的 X-Lab-* header 得知外部是 HTTPS。':'兩段都沒有 TLS：內容可被看見與竄改，也無法確認連到的是不是真的 web.lab.test。';
+            break;}
+          case 'trust':{
+            const chainOk=v==='public'||t;
+            set('[data-ca]',v==='public'?'公有 CA 信任鏈（R10 → ISRG Root X1）':v==='private'?'私有 CA 信任鏈（Issuing → Lab Root）':'網站自行簽名（Issuer = Subject）');
+            set('[data-store]',v==='public'?'OS / 瀏覽器內建公有根，不需手動安裝':t?'已加入私有根 / 自簽憑證':'找不到這張根憑證');
+            set('[data-arrow]',chainOk?'↓ 信任鏈可追溯':'× 無法追溯到信任的根');
+            const list:Check[]=[
+              ['加密',true,'無論是否受信任，TLS 都會協商出加密金鑰。加密 ≠ 對方是真的。'],
+              ['信任鏈',chainOk,chainOk?'可從網站憑證一路找到 trust store 中的根。':v==='self'?'curl: (60) SSL certificate problem: self-signed certificate':'curl: (60) unable to get local issuer certificate'],
+              ['名稱',name,name?'連線名稱出現在 SAN 中。':"curl: (60) no alternative certificate subject name matches target host name"],
+              ['期限',time,time?'目前時間介於 notBefore 與 notAfter 之間。':'curl: (60) SSL certificate problem: certificate has expired'],
+            ];
+            checks(list);ok=list.every(x=>x[1]);
+            msg=ok?'三項驗證全部通過，客戶端才會建立「可信任」的 HTTPS。':'只要任一項失敗，正常的客戶端就會中斷連線。用 curl -k 或點「繼續前往」只是關掉驗證，不是修好問題。';
+            break;}
+          case 'chain':{
+            const sent={full:['leaf','issuing'],missing:['leaf'],withroot:['leaf','issuing','root']}[v as 'full'|'missing'|'withroot'];
+            for(const d of this.querySelectorAll<HTMLElement>('[data-cert]')){const id=d.dataset.cert!;const b=d.querySelector('[data-sent]')!;const isSent=sent.includes(id);const local=id==='root'&&t;b.textContent=isSent?'伺服器送出':local?'客戶端本機已有':'沒有';b.setAttribute('data-state',isSent||local?'ok':'fail');}
+            const hasInt=sent.includes('issuing');
+            const list:Check[]=[
+              ['Leaf → Intermediate',hasInt,hasInt?'伺服器提供了中繼憑證，可以驗證 Leaf 的簽章。':'客戶端拿不到 Issuing CA，無法驗證 Leaf 簽章：unable to get local issuer certificate'],
+              ['Intermediate → Root',t,t?'Root 已在客戶端 trust store。':'Root 不在 trust store；伺服器即使送出 Root 也沒用，自己送來的根不算數。'],
+              ['SAN 名稱',name,name?'web.lab.test 在 SAN 中。':'wrong.lab.test 不在 SAN 中：鏈再正確也會失敗。'],
+            ];
+            checks(list);ok=list.every(x=>x[1]);
+            msg=ok?(v==='withroot'?'可以通過，但多送 Root 只浪費頻寬：信任根必須來自客戶端自己。':'可從網站憑證追溯到可信 Root，這就是 Nginx 要用 fullchain.pem 的原因。'):'鏈或名稱不完整。注意：有些瀏覽器會快取或自動下載中繼，所以「瀏覽器可以、curl 不行」常常就是少了中繼。';
+            break;}
+          case 'renewal':{
+            const h=Number(v),ca=t,cron=box('cron')?.checked??true;
+            set('[data-hours]',String(h));
+            const now=this.querySelector<HTMLElement>('[data-now]');if(now)now.style.left=`${Math.min(100,h/24*100)}%`;
+            const renewed=cron&&ca&&h>=12;
+            const ev:[string,string,string][]=[
+              ['0h','簽發','Certbot 透過 ACME 向 step-ca 取得 24h 憑證；./lab 複製到 runtime/tls、nginx -t、reload。'],
+              ['每次請求','握手','Nginx 用磁碟上已載入的憑證回應，不會去問 CA。'],
+            ];
+            if(h>=12){
+              if(!cron)ev.push(['12h+','沒有人換發','沒有排程，certbot renew 從未執行。']);
+              else if(!ca)ev.push(['12h+','換發失敗','certbot renew 連不到 ca.lab.test:9000；舊憑證仍有效，網站暫時正常。']);
+              else ev.push(['12h','換發','certbot renew 判斷剩餘 < 1/2 → 申請新憑證（新 serial、新 fingerprint）'],['12h','部署','./lab 比對公私鑰 → 複製 → nginx -t → nginx -s reload'],['12h','驗證','./lab inspect 或觀察台看到新的 fingerprint 才算完成']);
+            }
+            if(h>=24&&!renewed)ev.push(['24h','過期','所有嚴格客戶端拒絕連線：certificate has expired']);
+            const tl=this.querySelector('[data-timeline]')!;tl.replaceChildren(...ev.map(([at,title,desc])=>{const li=el('li','');li.dataset.state=title.includes('失敗')||title.includes('過期')||title.includes('沒有')?'fail':'ok';li.append(el('span',at,'lab-tl-at'),el('strong',title),el('span',desc));return li;}));
+            ok=h<24||renewed;
+            msg=renewed?'已換成新憑證，有效期重新計算；舊憑證到期不影響網站。':h>=24?'憑證過期。CA 停機本身不會讓網站壞掉，「到期前沒換成」才會。':h>=12?(!ca?'CA 無法連線：舊憑證尚有效，但必須在 notAfter 前恢復 CA。':'進入換發窗口，但沒有排程。'):'舊憑證尚有效；不需要每次 HTTPS 請求都向 CA 查詢。';
+            break;}
+          case 'identity':{
+            const map:Record<string,{client:string,hop:string,verify:string,subject:string,http:string,ok:boolean,msg:string}>={
+              valid:{client:'edge-01',hop:'Client cert →',verify:'SUCCESS',subject:'CN=edge-01',http:'200 OK',ok:true,msg:'憑證驗證通過；API 從 X-Lab-Client-Subject 得知是 edge-01。是否允許「這台設備做這件事」仍需業務授權。'},
+              none:{client:'未提供',hop:'(無憑證) →',verify:'NONE',subject:'—',http:'400 No required SSL certificate was sent',ok:false,msg:'TLS 握手可能完成，但 Nginx 在 HTTP 層回 400。這是保護機制生效，不是網站壞掉。'},
+              unknown:{client:'自簽',hop:'Client cert →',verify:'FAILED:self-signed certificate',subject:'CN=web.lab.test',http:'400 The SSL certificate error',ok:false,msg:'不是 client-ca.pem（Lab Root）簽發的身分一律拒絕。'},
+              server:{client:'web.lab.test',hop:'Server cert →',verify:'FAILED:unsupported certificate purpose',subject:'CN=web.lab.test',http:'400 The SSL certificate error',ok:false,msg:'同一個 CA 簽發也不行：EKU 只有 serverAuth，不能用來證明客戶端身分。'},
+              expired:{client:'edge-02',hop:'Client cert →',verify:'FAILED:certificate has expired',subject:'CN=edge-02',http:'400 The SSL certificate error',ok:false,msg:'過期的設備身分被拒絕。換發 client cert 是設備端的責任，現場最常忘的就是這個。'},
+              http:{client:'任何人',hop:'HTTP :80 →',verify:'(沒有 TLS)',subject:'—',http:'403 Forbidden',ok:false,msg:'mtls.conf 的 :80 只保留 ACME challenge，其餘一律 403，避免繞過 mTLS。'},
+            };
+            const m=map[v];set('[data-client]',m.client);set('[data-hop1]',m.hop);set('[data-edge]',m.ok?'接受 →':'拒絕 ×');
+            this.querySelector('[data-edge]')?.setAttribute('data-state',m.ok?'ok':'fail');
+            fields([['$ssl_client_verify',m.verify],['$ssl_client_s_dn',m.subject],['回應',m.http],['API 收到請求？',m.ok?'是，帶 X-Lab-Client-* header':'否，Nginx 直接擋下']]);
+            ok=m.ok;msg=m.msg;break;}
+        }
+        result.dataset.state=ok?'ok':'fail';result.textContent=msg;
+      };
+      for(const n of this.querySelectorAll('input,select'))n.addEventListener('input',update);
+      update();
+    }
+  }
+  if(!customElements.get('lab-concept'))customElements.define('lab-concept',LabConcept);
+</script>
