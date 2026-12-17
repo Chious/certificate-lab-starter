@@ -59,6 +59,11 @@ export default defineConfig({
           { label: '架構演進', slug: 'journal/evolution' },
           { label: '實驗與決策', slug: 'journal/decisions' },
         ] },
+        { label: '入門補充', items: [
+          { label: '第一次使用遠端主機', slug: 'reference/first-vm' },
+          { label: '網域與 DNS 是怎麼找到網站的？', slug: 'reference/first-site-dns' },
+          { label: '第一個 HTTPS 網站背後發生了什麼？', slug: 'reference/first-site-https' },
+        ] },
         { label: '理解背後的原理', items: [
           { label: '為什麼網站需要 HTTPS？', slug: 'reference/https' },
           { label: '瀏覽器為什麼相信一個網站？', slug: 'reference/trust' },

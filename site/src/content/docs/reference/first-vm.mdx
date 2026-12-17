@@ -1,0 +1,128 @@
+---
+title: "第一次使用遠端主機"
+description: "VM、SSH、Docker 與網站連線的背景補充，包含常見部署排查方式。"
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+如果你已經能夠登入 Linux VM，也能把網站部署上去，可以直接略過這篇。這篇只用來補足第一次使用遠端主機時可能欠缺的背景。
+
+## 準備一台遠端主機
+
+如果你沒有自己的實體主機，可以向雲端服務商租一台虛擬主機（VM）。把它想像成放在別處的 Linux 電腦：你可以安裝程式、放置檔案，也可以讓它持續提供網站服務。
+
+有 GCP coupon 的話，可以從 Compute Engine 開始；其他雲端 VM 也可以完成這個情境。先選一台小型 VM，作業系統使用熟悉的 Linux 即可，沒有偏好就選 Ubuntu LTS。
+
+### 怎麼操作一台不在面前的電腦？
+
+VM 建好後，不一定有桌面介面。通常我們透過 SSH，從自己的電腦開啟遠端終端機。登入以後，在終端機輸入的指令就會在 VM 上執行。
+
+不知道怎麼建立及登入主機時，跟著現成教學操作即可：
+
+- [GCP：建立 Linux VM](https://cloud.google.com/compute/docs/create-linux-vm-instance) — 建立主機、找到公開 IP，並登入主機。
+- [DigitalOcean：Initial Server Setup with Ubuntu](https://www.digitalocean.com/community/tutorials/initial-server-setup-with-ubuntu) — 了解新主機通常要如何準備帳號、SSH 與基本防火牆。實際需要哪些步驟，依你使用的雲端服務與映像檔而定。
+
+如果已經設定好 SSH 帳號及金鑰，可以從本機終端機試著登入：
+
+```bash
+ssh USER@VM_IP
+
+# 登入後確認現在操作的是哪一台主機
+hostname
+```
+
+把 `USER` 和 `VM_IP` 換成自己的資料。使用 GCP Console 的 SSH 入口也可以。
+
+### 需要先安裝 Docker 嗎？
+
+不一定。就像在自己的電腦上安裝 Node.js 一樣，你可以直接在 VM 上安裝網站所需的程式，再把網站跑起來。
+
+Docker 只是另一種部署方式：把應用程式及所需環境一起打包，搬到另一台主機時比較容易重現。之後有多個服務時，也比較方便用 Docker Compose 管理。
+
+如果你本來就熟悉 Docker，可以選擇這條路；如果不熟，不需要先學完整套 Docker 才開始。
+
+- [Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
+- [Docker Engine on Debian](https://docs.docker.com/engine/install/debian/)
+
+在遠端 Linux 主機上通常使用 Docker Engine，不必另外安裝 Docker Desktop。安裝完成後，可以用 `docker compose version` 確認 Compose 是否可用。
+
+**基本確認：** 你已經有一台能登入的 Linux 主機，知道它的公開 IP，也知道自己接下來要在哪裡執行部署指令。
+
+<Aside type="note" title="使用雲端主機的小提醒">
+VM、磁碟、公開 IP 等資源可能計費，即使只是學習用途也一樣。建立主機時先確認費用；實驗結束後，記得檢查不再使用的資源是否已清除。
+</Aside>
+
+## 讓網站從主機對外提供服務
+
+### 把網站搬到 VM
+
+先決定要把什麼東西部署上去。
+
+如果你的 Astro 部落格是一般的靜態網站，建置後的成果通常是一個 `dist/` 目錄，裡面有 HTML、CSS、JavaScript 和圖片。訪客需要的是這些檔案，而不是正在執行的 Astro 開發環境。
+
+你可以在原本的專案內試試：
+
+```bash
+npm run build
+ls dist/
+```
+
+如果網站有必須在伺服器上即時處理的功能，可能還需要 Node.js 等執行環境。第一章不需要為了模擬這些功能而增加複雜度，選一個簡單的靜態部落格就好。
+
+下一步是讓 VM 上有個程式負責把網頁傳給瀏覽器。這類程式叫做 Web Server（網頁伺服器）。它會在收到請求時，回傳對應的網頁檔案。
+
+例如，你可以把建置成果放到 VM，再用 Nginx 或 Caddy 提供網頁；也可以自行包成 Docker Image。要在本機建置後上傳，還是在 VM 上拉取 Git 專案再建置，由你決定。
+
+參考：[Astro：Deploy your site](https://docs.astro.build/en/guides/deploy/)。
+
+### 為什麼網站在 VM 裡正常，外面卻連不到？
+
+假設你已經讓網站在 VM 上執行，而且可以在 VM 裡打開，但是從自己的電腦輸入 VM 的 IP 卻沒有反應。
+
+先理解一件事：IP 能找到一台主機，但一台主機上可能同時執行網站、資料庫與其他程式。瀏覽器還需要知道要找哪個服務，就像知道一棟大樓的地址後，還要知道該去幾樓。
+
+這個數字就是 port（連接埠）。一般的 HTTP 網址沒有特別寫 port 時，瀏覽器預設會連到 80；如果網站用的是 8080，就需要輸入 `http://VM_IP:8080`。
+
+```mermaid
+flowchart LR
+  U["你的瀏覽器"] -- "IP + port" --> F{"是否允許連入？"}
+  F --> W["VM 上的網站程式"]
+```
+
+就算網站正在執行，仍然可能有兩個地方不讓外部電腦連入：
+
+- **程式本身**：可能只接受來自這台主機的請求，例如只監聽 `127.0.0.1`。
+- **防火牆**：主機或雲端平台可以限制哪些連線允許進入。
+
+所以不要一看到連線失敗就重裝網站。先從 VM 裡測試，再從自己的電腦測試，就能縮小問題範圍。
+
+```bash
+# 在 VM 裡：看有哪些程式正在等待連線
+ss -lnt
+
+# 在 VM 裡：確認網站有回應
+curl -I http://localhost
+
+# 回到自己的電腦：確認外部也連得到
+curl -I http://VM_IP
+```
+
+以上以 HTTP port 80 為例；如果你使用其他 port，記得加上相應的數字。
+
+| 看到的現象 | 先檢查什麼 |
+| --- | --- |
+| VM 裡也打不開 | 網站程式是否已經啟動？使用的 port 是否正確？ |
+| VM 裡正常，外面連不到 | 程式是否允許外部連線？雲端與 VM 的防火牆是否放行網站使用的 port？ |
+| 外部連得到，但回傳 404 | 網頁檔案或 URL 路徑是否正確？Web Server 是否讀到正確的目錄？ |
+
+如果使用 GCP，可以先回到建立 VM 的教學，確認網路及 HTTP 存取的設定。
+
+<Aside type="caution" title="不要為了測試而開放整台主機">
+只開放目前需要提供服務的 port，SSH 管理入口也不應隨意放寬。使用 Docker 發布 port 時，部分 UFW 規則可能無法如預期限制容器對外的連線。詳見 [Docker：Packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)。
+</Aside>
+
+**確認結果：** 離開 VM，在自己的電腦或手機上輸入網站的公開 IP（如果不是 port 80，也加上 port），可以打開部落格。
+
+IP 和網域範例都是示意，不能直接用來存取你的主機。
+
+[回到情境 01：讓你的第一個網站正式上線](/learn/01-public-blog/)

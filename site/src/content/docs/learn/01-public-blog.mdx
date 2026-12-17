@@ -1,110 +1,116 @@
 ---
 title: 01 · 讓你的第一個網站正式上線
-description: 把 Astro 部落格部署到一台 VM，解決公開存取、網域與 HTTPS。
+description: 把部落格部署到一台 VM，從 IP 存取、設定網域，到建立可信任的 HTTPS。
 ---
-import { Aside } from '@astrojs/starlight/components';
+
 import Incident from '../../../components/Incident.astro';
 
-<div class="lab-scenario-meta"><span><strong>規模</strong> 單一 VM · 公開網路</span><span><strong>研究方向</strong> DNS、Reverse Proxy、Let's Encrypt</span></div>
+<div class="lab-scenario-meta"><span><strong>規模</strong> 單一 VM · 公開網路</span><span><strong>研究方向</strong> 部署、DNS、HTTPS</span></div>
 
 ## 背景
 
-你完成了一個 Astro 部落格，希望其他人也能透過網路瀏覽。你手上有：
+你完成了一個 Astro 部落格，平常透過 `localhost:4321` 瀏覽，也將程式碼推到了 Git。但如果把這個網址傳給朋友，他卻看不到你的網站——因為 localhost 只代表正在使用的那台電腦，而將程式碼推送到 Git 不代表網站已經上線。
 
-- 一台 VM（例如 GCP Compute Engine），有公開 IP。
-- 一份已推送到 Git 的 Source Code。
-- 一個你自己註冊的網域，例如 `example.com`（沒有的話，先用 IP 完成任務 A）。
-
-## 任務 A：先讓網站能被存取
-
-不限使用 Docker 或直接在 VM 上執行。先完成部署，並確認**另一台電腦**能打開網站。
-
-你大概會碰到這些問題，都需要自己查：
-
-- Astro 是靜態輸出還是需要 Node server？兩者部署方式不同。
-- 雲端防火牆和 VM 自己的防火牆，各擋了什麼？
-- 網域的 A record 要指向哪裡？改完多久生效？怎麼確認它已經生效？
-
-<Incident title="使用者反映網站顯示「不安全」" url="http://blog.example.com">
-
-你需要讓使用者能安全存取網站，但**不希望修改 Astro 應用程式的主要邏輯**。
-
-</Incident>
-
-## 任務 B：讓網站提供瀏覽器信任的 HTTPS
+你想讓其他人也能隨時瀏覽部落格，因此決定租一台可以持續提供網站服務的雲端主機。
 
 ```mermaid
 flowchart LR
-  U["使用者瀏覽器"] -- "HTTPS :443" --> X{"TLS 在哪裡結束？"}
-  X --> A["你的部落格"]
+  A["自己的電腦<br/>開發部落格"] -- "部署" --> B["雲端主機"]
+  C["其他人的瀏覽器"] -- "存取網站" --> B
 ```
-<p class="lab-figcap">中間那一格要放什麼，是這個情境要你決定的事。</p>
 
-### 你需要研究什麼？
+這一章只需要完成三件事：**讓網站被存取、替網站設定網址、讓連線受到 HTTPS 保護。** 不用先買網域或研究憑證。
 
-- HTTPS 應該由應用程式處理，還是交給前面的 Reverse Proxy？差別在哪？
-- 瀏覽器憑什麼相信你的憑證？Let's Encrypt 怎麼確認你真的擁有這個網域？
-- 憑證多久到期？到期後**誰**負責更換？更換後服務要不要重啟？
-- HTTP 的 :80 還需要開著嗎？為什麼很多教學仍然保留它？
+## 任務 A：將部落格部署到 VM
 
-### 工具由你選
+### 準備環境
 
-Nginx、Caddy、Traefik、Nginx Proxy Manager 都能完成這個任務。挑一個，或比較兩個。比較時可以看：
+如果手邊沒有實體主機，可以使用 GCP Compute Engine、DigitalOcean 等雲端服務建立一台虛擬主機（VM），把它當成一台放在遠端的 Linux 電腦。透過 SSH 登入後，就能在這台主機上部署程式。
 
-| 面向 | 要問自己的問題 |
-| --- | --- |
-| 憑證取得 | 自動申請，還是要另外裝 Certbot 之類的工具？ |
-| 設定方式 | 設定檔、Docker label、還是 Web UI？能不能放進 Git？ |
-| 可見度 | 出問題時，看得到它實際送出了哪張憑證嗎？ |
-| 遷移 | 之後要多掛幾個服務（情境 02）時，好不好擴充？ |
+沒有特別偏好的話，可以選 Ubuntu LTS；Docker 則是選用，如果你希望日後方便重複部署，可以先安裝。
 
-工具是你為了解決問題而選擇的，不是教材預先指定的答案。
+- [GCP：建立 Linux VM](https://cloud.google.com/compute/docs/create-linux-vm-instance) — 建立主機、取得 IP 並登入。
+- [DigitalOcean：Initial Server Setup with Ubuntu](https://www.digitalocean.com/community/tutorials/initial-server-setup-with-ubuntu) — 新主機的帳號、SSH 與基本安全設定。
+- Docker Engine 安裝（選用）：[Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Debian](https://docs.docker.com/engine/install/debian/)。
 
-## 用得到的片段
+不熟悉遠端主機、SSH 或 Docker 時，可先閱讀[補充：第一次使用遠端主機](/reference/first-vm/)。
+
+### 讓網站被存取
+
+將自己原本的 Astro 部落格部署到 VM；如果沒有現成專案，也可以先建立一個簡單的網站。
+
+靜態網站建置後會產生網頁檔案，你需要讓主機上的某個程式負責把這些檔案傳給訪客。這類程式稱為 Web Server。至於使用什麼工具、在哪裡建置、是否使用 Docker，由你決定。
+
+- 研究你的 Astro 專案建置後會產生什麼，以及如何在遠端提供這些檔案。
+- 如果 VM 裡可以開啟網站，外部電腦卻連不到，研究網站監聽的 port 和防火牆設定。
+
+參考：[Astro：Deploy your site](https://docs.astro.build/en/guides/deploy/) · [補充：第一次使用遠端主機及連線排查](/reference/first-vm/)。
+
+**完成條件：** 從自己的電腦或手機，透過 VM 的公開 IP 打開部落格，例如 `http://203.0.113.10`。若網站使用非預設 port，則需在網址中指定該 port。
+
+## 任務 B：替網站設定一個好記的網址
+
+<Incident title="朋友問你：「網址是什麼？」" url="http://203.0.113.10">
+
+網站打得開了，但一串 IP 不容易記，也不方便分享。以後如果換了一台主機，你還得重新告訴大家新的 IP。
+
+</Incident>
+
+網域就像電話簿裡的名字，DNS 則是幫你查號碼的系統。你希望訪客輸入 `blog.example.com` 時，電腦可以找到你在任務 A 建好的主機。
+
+- 如果已有網域，選一個子網域即可。練習用的網域不必買很貴，有些網域首年會有數美元甚至一兩美元的促銷，記得同時比較續約價格。
+- 找到管理自己網域 DNS 的地方，建立一筆指向 VM 公開 IPv4 的 A record。
+
+不知道網域在哪裡購買、DNS 由誰管理或 A record 是什麼？閱讀[補充：網域與 DNS 是怎麼找到網站的？](/reference/first-site-dns/)。亦可參考 [Porkbun：.site 網域](https://porkbun.com/tld/site)。
 
 ```bash
-# 網域現在解析到哪裡？
+# 確認名稱目前對應到哪個 IP
 dig +short blog.example.com
-
-# 這個網站實際送出了哪張憑證？誰簽的？何時到期？
-openssl s_client -connect blog.example.com:443 -servername blog.example.com </dev/null 2>/dev/null \
-  | openssl x509 -noout -subject -issuer -dates -ext subjectAltName
 ```
 
-```nginx
-# 如果你選了 Nginx：讓它使用指定的網站憑證
-ssl_certificate     fullchain.pem;
-ssl_certificate_key privkey.pem;
-```
+**完成條件：** 不用再輸入 IP，用自己的網址即可打開部落格。DNS 不會自動修改網站使用的 port，若有需要仍須指定。
 
-檔案怎麼產生、放在哪個目錄、怎麼自動更新，留給你研究。
+## 任務 C：讓網站提供可信任的 HTTPS
 
-<Aside type="caution" title="驗收時不要用 curl -k">
-`-k` 會關掉所有憑證驗證，只能證明「握手做得起來」，不能證明「瀏覽器會信任」。
-</Aside>
+<Incident title="使用者反映網站顯示「不安全」" url="http://blog.example.com">
 
-## 參考資料
+現在你已經能分享自己的網址，但瀏覽器仍提醒連線不安全。你想在不重新修改部落格功能的前提下，讓訪客的連線受到保護，尤其是未來網站可能增加登入或表單。
 
-**站內：**[為什麼後端只有 HTTP，網站卻可以使用 HTTPS？](/reference/https/) · [為什麼有憑證，瀏覽器仍顯示不安全？](/reference/trust/) · [Let's Encrypt 怎麼自動更新憑證？](/reference/renewal/)
+</Incident>
 
-**外部：**
+HTTPS 除了保護資料傳輸，也讓瀏覽器有辦法驗證網站身分。你需要一張瀏覽器願意信任的網站憑證，並決定由哪個程式負責 HTTPS。
 
-- [Nginx：Configuring HTTPS servers](https://nginx.org/en/docs/http/configuring_https_servers.html)
-- [Let's Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/)
-- [Let's Encrypt：Rate Limits](https://letsencrypt.org/docs/rate-limits/)（測試時先用 staging）
-- [Caddy：Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
-- [Nginx Proxy Manager](https://nginxproxymanager.com/)
-- [Mozilla SSL Configuration Generator](https://ssl-config.mozilla.org/)
+例如，讓原本的 Web Server 直接處理，或在網站前面加上一個 Reverse Proxy，由它處理安全連線並轉發請求。兩種方式都值得研究，這一章不限定答案。
 
-## 驗收條件
+### 你需要決定什麼？
 
-- [ ] 其他電腦可以透過網域存取網站。
-- [ ] 瀏覽器能正常驗證 HTTPS，且用上面的 `openssl` 指令能說明這張憑證的簽發者與到期日。
-- [ ] 能說明 Proxy 與應用程式之間是什麼協定、走哪個 port、外部能不能繞過 Proxy 直接連到應用程式。
-- [ ] 知道憑證什麼時候會自動更新，以及怎麼確認它真的更新了。
-- [ ] 在[實作紀錄](/journal/evolution/)寫下部署架構與選型理由。
+- 如何取得網站憑證？你可以從 Let's Encrypt 研究網域控制權如何被驗證。
+- 由原本的 Web Server 還是前面的 Proxy 處理 HTTPS？
+- 憑證不是永久有效的，之後誰負責更新？如何確認網站真的用了新憑證？
 
-## 延伸思考
+依照自己的需求選一個工具即可，不必全部安裝。
 
-- 如果 Let's Encrypt 暫時連不上，你的網站會立刻壞掉嗎？會在多久之後壞掉？
-- 這台 VM 重建時，你需要保留哪些檔案？哪些可以重新產生？
+| 工具 | 研究方向 |
+| --- | --- |
+| [Nginx](https://nginx.org/en/docs/http/configuring_https_servers.html) + [Certbot](https://certbot.eff.org/) | 分開理解網站配置與憑證申請 |
+| [Caddy](https://caddyserver.com/docs/automatic-https) | 自動 HTTPS |
+| [Traefik](https://doc.traefik.io/traefik/https/acme/) | Docker 服務的路由與 HTTPS |
+| [Nginx Proxy Manager](https://nginxproxymanager.com/) | 從熟悉的操作介面開始 |
+
+參考：[Let's Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/) · [Staging Environment](https://letsencrypt.org/docs/staging-environment/)。
+
+如果還不明白憑證、信任與 Proxy 的關係，先閱讀[補充：第一個 HTTPS 網站背後發生了什麼？](/reference/first-site-https/)，再回來選擇做法。
+
+**完成條件：**
+
+- [ ] 瀏覽器能正常開啟自己的 HTTPS 網址，不需要略過憑證警告。
+- [ ] 能說明是哪個程式處理 HTTPS，以及憑證由誰簽發、何時到期。
+- [ ] 知道憑證如何更新，及如何檢查網站實際提供的憑證。
+
+## 收尾
+
+你現在已經完成一個可以公開存取的網站。在[實作紀錄](/journal/evolution/)留下自己的部署架構、使用的工具、實際遇到的問題及處理方式。
+
+如果同一台主機除了部落格，還想部署文件網站、API 等服務，要怎麼安排每個服務的網址和安全連線？這就是下一個情境要解決的問題。
+
+本文的 IP 與網域皆為示意。實際練習使用自己的資料；結束後記得檢查不再使用的雲端資源與費用。

@@ -1,0 +1,108 @@
+---
+title: "網域與 DNS 是怎麼找到網站的？"
+description: "以電話簿理解 DNS、網域註冊及第一筆 A record，並查詢實際解析結果。"
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+當你已經可以透過 IP 存取網站，接下來要讓別人用名稱找到它。不必先學完整套網路概論，理解下面幾個角色及設定即可。
+
+## 網域就像電話簿裡的名字
+
+打電話時，你可以記住每個人的電話號碼，也可以把名字存進電話簿。網站也是一樣：你可以輸入 IP，也可以使用像 `blog.example.com` 這樣的名稱。
+
+DNS 就是網路上的查號系統。當你輸入網址時，電腦先找出名稱對應的 IP，再連線到那台主機。
+
+但網路上有非常多網域，不可能把所有人的電話簿都放在同一台電腦裡。因此查詢工作是分層進行的。假設你要找 `blog.example.com`，查號台在沒有暫存答案的情況下，大致會這樣問：
+
+```mermaid
+flowchart LR
+  A["查號台<br/>例如 8.8.8.8"]
+  A -- "① .com 去哪裡查？" --> B["根 DNS"]
+  A -- "② example.com 由誰管理？" --> C[".com 的 DNS"]
+  A -- "③ blog 對應的 IP？" --> D["example.com 的 DNS"]
+```
+
+圖中的三個問題由查號台依序提出，每層告訴它下一站去哪裡查，最後才取得 IP。你不需要自己架設全部的系統，也不用去 Google 修改 DNS。你只需要找到負責自己網域的電話簿，在裡面寫入正確的 IP。
+
+在購買及設定網域時，會看到以下三種服務：
+
+| 角色 | 平常會拿它來做什麼？ |
+| --- | --- |
+| 網域註冊商（Registrar） | 註冊及續約網域名稱 |
+| DNS 代管商 | 管理自己的網域對應哪些 IP |
+| DNS Resolver（查號台） | 讓電腦查詢網域目前對應的 IP，例如 8.8.8.8 |
+
+前兩項可以是同一家公司，也可以分開。例如向一家網域商註冊名稱，再交給 Cloudflare 管理 DNS。Google 的 8.8.8.8 則是查詢服務，用來幫電腦找答案。
+
+想深入了解這段流程，可以閱讀 [Cloudflare：What is DNS?](https://www.cloudflare.com/learning/dns/what-is-dns/)。這一章只需要知道自己應該去哪裡設定網域即可。
+
+## 準備一個網域
+
+如果已經有自己的網域，使用其中一個子網域即可，不需要再買一個。
+
+如果只是練習，也不用追求好聽的名稱或昂貴的 `.com`。例如 `.site` 等網域有時會出現一兩美元的首年促銷，但這不是固定價格，續約費用也可能高很多。
+
+可以到 [Porkbun：.site 網域](https://porkbun.com/tld/site) 或自己熟悉的網域註冊商看看，購買前同時確認首年價格與續約價格。
+
+## 寫下第一行電話簿
+
+假設你註冊了 `example.com`，想讓 `blog.example.com` 指向自己在任務 A 建好的 VM。
+
+在負責這個網域的 DNS 後台，新增一筆 A record。A record 就是一筆「這個名稱對應到哪個 IPv4 位址」的設定。
+
+<div class="lab-panel">
+  <div class="lab-kicker">DNS 設定介面示意</div>
+  <div class="lab-heading">example.com · DNS Records</div>
+  <dl class="lab-fields">
+    <dt>Type</dt><dd>A</dd>
+    <dt>Name</dt><dd>blog</dd>
+    <dt>IPv4 address</dt><dd>203.0.113.10</dd>
+    <dt>TTL</dt><dd>預設值即可</dd>
+  </dl>
+  <div class="lab-result" data-state="ok">預期的對應關係：<code>blog.example.com</code> → <code>203.0.113.10</code></div>
+</div>
+
+把範例中的名稱及 IP 換成你自己的資料。這裡並沒有修改網站程式，也沒有搬動網站檔案，只是多了一個可以找到它的名稱。
+
+設定後，先確認電腦能查到正確的 IP：
+
+```bash
+dig +short blog.example.com
+```
+
+如果結果跟預期不同，別急著重複修改。查號台會暫存以前查過的答案，以免每次都重新查詢。DNS 畫面中的 TTL 就是控制這份答案可以暫存多久的設定。
+
+<details>
+  <summary>找不到應該去哪裡修改 DNS？或修改後仍看到舊 IP？</summary>
+
+  可以先查出這個網域目前由哪些 DNS 主機管理，再直接向其中一台確認答案。
+
+  ```bash
+  # 找出管理這個網域的 DNS 主機
+  dig NS example.com +short
+
+  # 把 DNS_SERVER 換成上一個指令找到的主機名稱
+  dig +short blog.example.com @DNS_SERVER
+  ```
+
+  這有助於區分 DNS 代管商還沒更新，以及查號台仍在使用舊答案的情況。
+
+</details>
+
+<details>
+  <summary>如果 VM 的公開 IP 換了呢？</summary>
+
+  DNS 不會自動知道網站搬家了。GCP 的臨時外部 IP 可能在停止或重新建立主機後變更，這時你需要修改 A record。如果打算長期經營網站，可以再研究 [GCP：保留固定 IP](https://cloud.google.com/compute/docs/ip-addresses/configure-static-external-ip-address)。
+
+</details>
+
+<Aside type="note" title="如果使用 Cloudflare 代管 DNS">
+DNS 紀錄有時會預設開啟橘色雲朵（Proxied），代表訪客會先經過 Cloudflare，而不是直接連到你的 VM。
+
+為了在下一個任務直接觀察自己設定的 HTTPS，這次練習可先選擇灰色雲朵（DNS only）。詳見 [Proxy status](https://developers.cloudflare.com/dns/proxy-status/)。
+</Aside>
+
+**確認結果：** 在瀏覽器輸入自己的網域，可以打開與任務 A 相同的網站。如果使用了非預設 HTTP port，仍需寫上 port；DNS 並不會替你改變網站的 port。
+
+[回到情境 01：讓你的第一個網站正式上線](/learn/01-public-blog/)

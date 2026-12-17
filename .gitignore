@@ -11,3 +11,9 @@
 node_modules/
 /site/dist/
 /site/.astro/
+# Cloudflare Wrangler（部署設定只留在本機）
+wrangler.toml
+wrangler.json
+wrangler.jsonc
+.wrangler/
+.dev.vars*
