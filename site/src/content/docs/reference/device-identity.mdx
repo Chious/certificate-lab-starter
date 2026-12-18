@@ -5,7 +5,7 @@ description: 設備自己寫的編號不能當證明。從一台不存在的 edg
 import { Aside } from '@astrojs/starlight/components';
 import Concept from '../../../components/Concept.astro';
 
-<div class="lab-scenario-meta"><span><strong>理解背後的原理</strong></span><span>適合正在進行 [情境 05：建立你的第一座虛擬工廠](/learn/05-edge-devices/) 的讀者</span></div>
+<div class="lab-scenario-meta"><span><strong>理解背後的原理</strong></span><span>適合正在進行 [情境 05：管理整座工廠](/learn/05-factory/) 的讀者</span></div>
 
 中央 Server 的資料庫裡出現了一批來自 `edge-07` 的量測資料，但工廠根本沒有 `edge-07`。
 
@@ -70,7 +70,7 @@ mTLS 回答的是「**你是誰**」（身分驗證），不是「**你能做什
 | 很短的憑證壽命 | 憑證只有幾小時效期，不再續發就自然失效 | 換發必須完全自動化且可靠 |
 | 應用層允許清單 | 後端維護「目前有效的設備」，停用就從清單移除 | 每次請求都要查；與憑證狀態要保持一致 |
 
-選哪一種，是[情境 05](/learn/05-edge-devices/) 要你決定並證明的事。
+各自適合什麼情況，是[情境 05](/learn/05-factory/) 值得研究的問題。
 
 ---
 

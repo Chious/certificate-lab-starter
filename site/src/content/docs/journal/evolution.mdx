@@ -11,8 +11,8 @@ import { Aside, FileTree, Steps } from '@astrojs/starlight/components';
 舊版教材是「執行完指令後打 tag」。現在 Git 應該保存**你自己寫的東西**：
 
 - 部署設定：Proxy 設定、Compose 檔、systemd unit、DNS zone。
-- 自動化：腳本、Ansible playbook、換發 hook、盤點與監控腳本。
-- 紀錄：每個情境的架構快照與決策。
+- 腳本：只在真的重複做到困擾時才需要。
+- 紀錄：每個情境的架構快照、決策，以及尚未解決的問題。
 
 **永遠不提交：** 私鑰、P12、密碼、`.env`、真實客戶資料。提交前執行 `git diff --cached --name-only` 再看一次。
 
@@ -46,7 +46,7 @@ import { Aside, FileTree, Steps } from '@astrojs/starlight/components';
 2. **寫變動**：改了什麼、為什麼改、怎麼驗證它真的生效（附指令與去識別化的輸出）。
 3. **記決策**：如果這次做了選擇（工具、架構、期限），寫一份[決策紀錄](/journal/decisions/)。
 4. **提交**：設定、腳本與紀錄放在同一個 commit，讓之後能從 Git 歷史看到「當時為什麼這樣做」。
-5. **情境驗收通過時**，可以打一個 tag，例如 `scenario-03`。
+5. **達成最低完成條件時**，可以打一個 tag，例如 `scenario-03`。
 
 </Steps>
 

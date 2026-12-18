@@ -5,26 +5,27 @@ export interface Scenario {
   title: string;
   scale: string;
   problem: string;
-  research: string;
+  /** 讀者完成後應該能自己解釋的機制，不是要安裝的工具清單。 */
+  focus: string;
 }
 
 export const scenarios: Scenario[] = [
-  { no: '01', slug: '01-public-blog', title: '部署自己的部落格', scale: '單一 VM · 公開網路',
-    problem: '把 Astro 部落格放上 VM，讓別人能用網域、安全地瀏覽。',
-    research: "DNS、Reverse Proxy、Let's Encrypt" },
-  { no: '02', slug: '02-multi-service', title: '一台主機的多個服務', scale: '單一 VM · 多個應用程式',
-    problem: '部落格旁邊多了 API、文件站與管理後台，入口該怎麼統一？',
-    research: 'Virtual Host、SNI、憑證共用、服務隔離' },
-  { no: '03', slug: '03-private-cloud', title: '建立公司私有雲', scale: '多台 VM · 內部網路',
-    problem: 'ERP、監控、文件、API 不能暴露到 Internet，但員工仍需安全存取。',
-    research: 'Private DNS、私有 CA、信任派發、網路隔離' },
-  { no: '04', slug: '04-scale-out', title: '管理 20 台主機', scale: '多服務 · 自動化維運',
-    problem: '人工管理憑證開始出事，需要統一簽發、派發、換發與監控。',
-    research: 'step-ca、ACME、Ansible、憑證盤點' },
-  { no: '05', slug: '05-edge-devices', title: '建立你的第一座虛擬工廠', scale: '兩台 VM · 數十台虛擬設備',
-    problem: '用容器模擬工廠設備：中央系統要確認資料來源、承受斷線，並能停用個別設備。',
-    research: 'REST / MQTT、mTLS、離線補傳、設備註冊與撤銷' },
-  { no: '06', slug: '06-delivery', title: '私有雲交付及維運', scale: '多個客戶 · 離線環境 · 長期維運',
-    problem: '不同客戶、不同網域、斷網與人員交接，架構要能長期維護。',
-    research: 'PKI 架構選型、信任隔離、備份、故障復原' },
+  { no: '01', slug: '01-public-blog', title: '部署自己的網站', scale: '單一 VM · 公開網路',
+    problem: '把網站放上 VM，讓別人能用網域、安全地瀏覽。',
+    focus: 'IP、Port、DNS、HTTP、HTTPS' },
+  { no: '02', slug: '02-multi-service', title: '一台主機提供多個服務', scale: '單一 VM · 多個應用程式',
+    problem: '一個 IP、一個 443，多個子網域怎麼透過同一個 Proxy 存取不同服務？',
+    focus: '子網域分流、Host 與 SNI、公開 CA 的 ACME 發證' },
+  { no: '03', slug: '03-private-cloud', title: '建立公司私有雲', scale: '一台 VM · 多個內部服務',
+    problem: "內部系統不對外公開，Let's Encrypt 幫不上忙，憑證要從哪裡來？",
+    focus: '信任來源、私有 CA、簽發與換發' },
+  { no: '04', slug: '04-edge-devices', title: '將私有雲延伸到邊緣裝置', scale: '原本的 VM + 一台邊緣裝置',
+    problem: '服務開始分布到另一台設備，它怎麼取得憑證？設備關機後會發生什麼？',
+    focus: '跨主機取得憑證、元件的依賴關係、停機影響' },
+  { no: '05', slug: '05-factory', title: '管理整座工廠', scale: '一座工廠 · 多台邊緣裝置',
+    problem: '設備不只一台，也不會永遠在線。怎麼掌握整座工廠的狀況？',
+    focus: '設備清冊、憑證總覽、離線工廠、設備身分' },
+  { no: '06', slug: '06-delivery', title: '交付與維運', scale: '長期維運 · 人員交接',
+    problem: '把前面理解的機制轉化為別人也能執行的政策與流程。',
+    focus: '交付政策、休假前檢查、告警、故障復原' },
 ];

@@ -1,90 +1,107 @@
 ---
-title: 02 · 一台主機上的多個服務
-description: 部落格旁邊多了 API、文件站與管理後台。一個 IP、一個 443，怎麼統一管理入口？
+title: 02 · 一台主機提供多個服務
+description: 在原本的 VM 增加 API 與文件網站，理解多個網址如何共用同一個安全入口。
 ---
 import { Aside } from '@astrojs/starlight/components';
 import Incident from '../../../components/Incident.astro';
 
-<div class="lab-scenario-meta"><span><strong>規模</strong> 單一 VM · 多個應用程式</span><span><strong>承接</strong> 情境 01 的 VM 與網域</span><span><strong>研究方向</strong> Virtual Host、SNI、憑證共用、服務隔離</span></div>
+<div class="lab-scenario-meta"><span><strong>規模</strong> 一台 VM · 多個網站</span><span><strong>承接</strong> 01 的網站與網域</span><span><strong>任務</strong> 讓不同網址找到各自的服務</span></div>
 
 ## 背景
 
-部落格上線後，你開始在同一台 VM 上放更多東西：
+部落格上線後，你想把 API、文件網站也放在同一台主機，未來還可能需要一個只有自己能存取的管理後台。
 
-| 服務 | 對象 | 預計網址 |
+| 服務 | 使用者 | 預計使用的網址 |
 | --- | --- | --- |
 | 部落格 | 所有人 | `blog.example.com` |
-| API | 前端與合作夥伴 | `api.example.com` |
+| API | 前端程式 | `api.example.com` |
 | 文件網站 | 所有人 | `docs.example.com` |
-| 管理後台 | 只有你自己 | `admin.example.com`？ |
+| 管理後台 | 只有你 | 尚未決定 |
 
-它們可能是不同語言、不同 port、有的跑在容器裡、有的不是。VM 只有一個公開 IP，而 443 只能被一個程式監聽。
+這些名稱可以指向同一個公開 IP，但你不希望訪客每次都要記住不同的 port。你想讓他們一樣透過 HTTPS 存取，由主機前面的共同入口決定請求要交給誰。
 
 ```mermaid
 flowchart LR
-  I["Internet"] -- ":443" --> E["單一入口"]
+  I["訪客瀏覽器"] -- ":443" --> E["共同入口"]
   E --> B["blog"]
   E --> A["api"]
   E --> D["docs"]
-  E -. "只有我能用？" .-> M["admin"]
+  E -. "需要另外限制？" .-> M["admin"]
 ```
 
-<Incident title="新服務上線後，打開 api.example.com 卻看到部落格">
+**這一章的任務：** 讓至少兩個服務可以共用原本的主機與 HTTPS 入口，而且你能親自確認不同請求被轉發到哪裡。
 
-DNS 已經設好，但瀏覽器顯示的是部落格首頁，憑證也是部落格那張，名稱不符。
+## 任務 A：同一個 IP，怎麼找到不同的網站？
 
-</Incident>
+<Incident title="你打開 api.example.com，看到的卻是部落格">
 
-## 你需要研究什麼？
-
-- 一個 IP、一個 port，Proxy 怎麼知道這個請求要給哪個服務？HTTP 的 `Host` 和 TLS 的 **SNI** 分別在什麼時候用到？
-- 收到一個沒設定過的名稱時，你的 Proxy 會回哪個服務、哪張憑證？這是你想要的行為嗎？
-- 每個子網域一張憑證、一張含多個 SAN 的憑證、還是一張萬用字元（wildcard）憑證？各自的申請方式與風險是什麼？
-- 用子網域（`api.example.com`）還是路徑（`example.com/api`）切分服務？對 Cookie、CORS、憑證有什麼影響？
-- 後端服務的 port 有沒有直接暴露到外面？怎麼從**外部**證明沒有？
-
-<Incident title="你在咖啡廳發現，任何人都能打開 admin.example.com 的登入頁">
-
-雖然有密碼，但你不希望管理後台被全世界掃描。
+域名已經指向正確的 VM，但主機並不知道這次的請求是要找部落格還是 API。
 
 </Incident>
 
-- 限制來源 IP、加一層驗證、只走 VPN / SSH tunnel、或乾脆不要給它公開 DNS 名稱？
-- 如果不公開 DNS 名稱，它還能有瀏覽器信任的憑證嗎？（提示：查一下 Certificate Transparency，以及 `crt.sh` 上能看到你的哪些子網域。）
+沿用情境 01 的 VM，新增一個簡單服務即可，內容可使用靜態頁或 [Traefik whoami](https://github.com/traefik/whoami) 代替。它不必真的具備 API 功能，只要讓你能明確區分請求去了哪裡。
 
-## 用得到的片段
+共同入口可以根據訪客使用的主機名稱分配請求，也可以依路徑分流。這次先研究子網域的做法。
+
+若使用 Traefik，可以從目前的 `Host()` 規則開始，在 Dashboard 觀察哪個網址對應哪個 Router、最後轉發到哪個 Service。先親自打開兩個網址，再修改一項路由設定，觀察結果有什麼變化。
+
+不懂 Router、Service、EntryPoint 等名稱時，不必先背下來。對照 [Traefik 官方文件](https://doc.traefik.io/traefik/) 的核心概念，從入口一路追到回應你的服務。
+
+## 任務 B：新增的網站，為什麼也能取得憑證？
+
+<Incident title="只新增了一個網站的設定，它不久後就能使用 HTTPS">
+
+你並沒有登入憑證網站，也沒有手動複製憑證檔案，但新服務已經有一張瀏覽器願意接受的憑證。
+
+</Incident>
+
+先觀察新服務的憑證，確認它由誰簽發、包含哪個名稱。再到 Proxy 的 Logs 找申請憑證的過程。以 Traefik 為例，它具備一個可以向 Let's Encrypt 申請憑證的工具；雙方用來申請及驗證的協定叫做 ACME。
+
+你現在需要理解三件事：
+
+- 新網址會由哪個接收請求的規則處理？
+- 在瀏覽器開始送 HTTP 請求前，Proxy 如何知道要提供哪張憑證？這時會遇到 TLS 的 SNI。
+- Let's Encrypt 如何確認申請者控制這個名稱？確認你目前採用的驗證方式即可，不必同時試三種。
+
+如果想保留管理後台，先問自己它是否需要公開。如果不需要，可以先不開放給 Internet；若要開放，必須另外安排存取限制，不能只依賴難以猜測的網址。更多作法可留待下一章。
+
+## 怎麼觀察？
+
+| 你想確認的事 | 先去哪裡看 |
+| --- | --- |
+| 請求去了哪個服務 | Dashboard、whoami 頁面 |
+| 網址和憑證是否相符 | 瀏覽器的憑證資訊 |
+| 憑證如何申請、失敗在哪裡 | Proxy / ACME Client 的 Logs |
+| 同一個 IP 如何依名稱分流 | `curl` 或 `openssl` |
+
+若想排除 DNS 快取的影響，可以指定某個名稱直接連到指定 IP，但維持正常的 HTTPS 驗證：
 
 ```bash
-# 同一個 IP，用不同 SNI 問，會拿到不同憑證嗎？
-openssl s_client -connect VM_IP:443 -servername api.example.com </dev/null 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName
-openssl s_client -connect VM_IP:443 -servername unknown.example.com </dev/null 2>/dev/null | openssl x509 -noout -subject
+curl -v --resolve api.example.com:443:VM_IP https://api.example.com/
 
-# 不改 DNS，直接測某個名稱打到哪個服務
-curl -sv --resolve api.example.com:443:VM_IP https://api.example.com/ -o /dev/null
-
-# VM 上目前有哪些 port 在聽、聽在哪個位址
-ss -tlnp
+# 只觀察伺服器在指定名稱的連線中提供了哪張憑證
+openssl s_client -connect VM_IP:443 -servername api.example.com </dev/null 2>/dev/null \
+  | openssl x509 -noout -subject -issuer -ext subjectAltName
 ```
 
-## 參考資料
+請改用自己實際的名稱與 IP。這裡的 OpenSSL 指令是觀察憑證內容，不代表完成了完整的憑證信任驗證。
 
-**站內：**[為什麼後端只有 HTTP，網站卻可以使用 HTTPS？](/reference/https/)（含「後端不能被直接存取」的原因）· [名詞速查：SNI、SAN、Wildcard](/reference/commands/#名詞速查)
+## 卡住時再研究
 
-**外部：**
+- Host 與 SNI 有什麼差別？參考[名詞速查](/reference/commands/#名詞速查)。
+- 後端服務是否被直接暴露？參考[為什麼網站需要 HTTPS？](/reference/https/)。
+- ACME 的申請過程：[憑證到期了怎麼辦？](/reference/renewal/) · [Let's Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/) · [Traefik：ACME](https://doc.traefik.io/traefik/https/acme/)。
+- 若想從原始碼了解 Traefik 如何根據設定建立路由、取得名稱及處理憑證，可用 [DeepWiki：Traefik](https://deepwiki.com/traefik/traefik) 或 [GitHub](https://github.com/traefik/traefik) 追蹤。也可以在 NotebookLM 加入官方文件，比較 Host、SNI 與 ACME 各自處理的事情。
 
-- [Nginx：How nginx processes a request](https://nginx.org/en/docs/http/request_processing.html)
-- [Nginx：Server names](https://nginx.org/en/docs/http/server_names.html)
-- [Let's Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/)（wildcard 需要哪一種？）
-- [crt.sh：Certificate Transparency 查詢](https://crt.sh/)
+Wildcard、CORS、不同驗證方式的完整比較與 Certificate Transparency（[crt.sh](https://crt.sh/)）都適合延伸研究，不列入本章最低完成條件。
 
-## 驗收條件
+## 最後留下什麼？
 
-- [ ] 每個服務都能用自己的名稱以 HTTPS 存取，憑證名稱相符。
-- [ ] 能說明未知名稱會落到哪裡，並且這是刻意的設定。
-- [ ] 從 VM 外部掃描或連線，證明後端服務的 port 沒有暴露。
-- [ ] 管理後台有你能說明理由的存取限制。
-- [ ] 新增第五個服務時，你需要改幾個地方？把步驟寫進紀錄。
+- [ ] 至少兩個網站，使用自己的名稱及同一台主機的 HTTPS 入口，且憑證驗證正常。
+- [ ] 一張 Dashboard 截圖或架構圖，能說明網址、Router 與實際服務的關係。
+- [ ] 能說明新服務的憑證由誰申請，以及誰簽發。
+- [ ] 如有管理後台，記下如何限制存取；沒有必要的後台不用特地部署。
 
 <Aside type="tip">
-最後一項的答案會直接影響情境 04。如果現在就覺得麻煩，記下來就好，不用急著自動化。
+下一章不需要換掉原本的 Proxy。現在公司想把同樣的做法用到不對外公開的網站：如果公開 CA 不適合這些內部名稱，能不能由公司自己提供憑證？
 </Aside>

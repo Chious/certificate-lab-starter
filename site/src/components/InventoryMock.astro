@@ -1,25 +1,19 @@
 ---
-// 未來成果示意：純靜態假設資料，刻意不連任何探測服務。
+// 情境 04 事件 C 的目標畫面示意：純靜態假設資料，刻意不連任何探測服務。
 const rows = [
-  { name: 'ERP', host: 'erp.corp.example.com', state: 'ok', label: '有效', days: '87 天' },
-  { name: 'Monitoring', host: 'monitor.corp.example.com', state: 'warn', label: '即將到期', days: '5 天' },
-  { name: 'Internal API', host: 'api.corp.example.com', state: 'ok', label: '有效', days: '61 天' },
-  { name: 'Docs', host: 'docs.corp.example.com', state: 'fail', label: '無法連線', days: '—' },
+  { device: '高壓場 HUD', ip: '10.101.101.1', state: 'warn', left: '10 天' },
+  { device: '主控 HMI', ip: '10.101.101.2', state: 'ok', left: '62 天' },
+  { device: '收線 HMI', ip: '10.101.101.3', state: 'off', left: '離線' },
+  { device: 'SCADA', ip: '10.101.101.4', state: 'fail', left: '3 天' },
 ];
 ---
 <div class="lab-panel lab-mock" aria-label="示意畫面，假設資料">
-  <div class="lab-kicker">未來成果示意 · 假設資料，不是探測結果</div>
-  <div class="lab-heading">我的私有雲</div>
-  <div class="lab-stats">
-    <div><span class="lab-muted">主機</span><strong>4</strong></div>
-    <div><span class="lab-muted">服務</span><strong>6</strong></div>
-    <div><span class="lab-muted">即將到期</span><strong>1</strong></div>
-  </div>
+  <div class="lab-kicker">目標畫面示意 · 假設資料，不是探測結果</div>
+  <div class="lab-heading">場區憑證管理</div>
   <table class="lab-inventory">
-    <thead><tr><th>服務</th><th>名稱</th><th>狀態</th><th>剩餘</th></tr></thead>
+    <thead><tr><th>設備</th><th>IP</th><th>剩餘效期</th></tr></thead>
     <tbody>
-      {rows.map((r) => <tr><td>{r.name}</td><td><code>{r.host}</code></td><td><span class="lab-pill" data-state={r.state}>{r.label}</span></td><td>{r.days}</td></tr>)}
+      {rows.map((r) => <tr><td>{r.device}</td><td><code>{r.ip}</code></td><td><span class="lab-pill" data-state={r.state}>{r.left}</span></td></tr>)}
     </tbody>
   </table>
-  <p class="lab-muted">服務清單由你自己定義。第一版只要一支 shell script 搭配 <code>openssl</code> 也能做到。</p>
 </div>

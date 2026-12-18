@@ -5,11 +5,11 @@ description: 憑證一定會到期。從人工換發與自動換發的差別開�
 import { Aside } from '@astrojs/starlight/components';
 import Concept from '../../../components/Concept.astro';
 
-<div class="lab-scenario-meta"><span><strong>理解背後的原理</strong></span><span>適合正在進行 [情境 01](/learn/01-public-blog/)、[情境 04](/learn/04-scale-out/) 的讀者</span></div>
+<div class="lab-scenario-meta"><span><strong>理解背後的原理</strong></span><span>適合正在進行 [情境 02](/learn/02-multi-service/) 到 [情境 04](/learn/04-edge-devices/) 的讀者</span></div>
 
 你在情境 01 替部落格取得的 Let's Encrypt 憑證，有效期只有 90 天。但你可能從來沒有手動換過它：Certbot 或 Caddy 在背景默默處理掉了。
 
-到了情境 04，公司有 20 台主機，憑證由公司自己的 CA 簽發。這一次，沒有人替你處理。
+到了情境 03，憑證改由公司自己的 CA 簽發；之後服務還會分散到不同主機。這一次，簽發與換發都要由你負責。
 
 ## 原本：工程師自己處理每一次換發
 
@@ -78,7 +78,7 @@ Nginx Proxy Manager 把後三個角色合成一個按鈕，所以以前感覺不
 
 <Concept kind="renewal" />
 
-這也是[情境 06](/learn/06-delivery/) 裡「工廠斷網三週」要你重新思考憑證期限的原因。
+這也是[情境 05](/learn/05-factory/) 的「整座工廠斷線」和[情境 06](/learn/06-delivery/) 的憑證政策，都要重新思考憑證期限的原因。
 
 ---
 

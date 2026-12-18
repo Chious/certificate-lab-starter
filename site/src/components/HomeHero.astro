@@ -16,13 +16,13 @@ const actions: HeroAction[] = data.hero?.actions ?? [];
 // 三個階段對應情境 01–02、03–04、05–06；只描述規模，不放技術名詞。
 const stages = [
   { label: '個人網站', scale: '一台主機' },
-  { label: '公司私有雲', scale: '數十台主機與服務' },
-  { label: '遠端設備', scale: '上百台設備、多個客戶' },
+  { label: '公司私有雲', scale: '內部服務與自己的 CA' },
+  { label: '邊緣裝置', scale: '分散各處、可能離線' },
 ];
 const abilities = [
-  { icon: 'server', title: '部署與網路', text: '讓服務真正上線' },
-  { icon: 'shield', title: '安全與信任', text: '建立服務間的安全連線' },
-  { icon: 'nodes', title: '自動化維運', text: '讓系統可以持續擴充' },
+  { icon: 'server', title: '部署與網路', text: '能說明封包去了哪裡' },
+  { icon: 'shield', title: '安全與信任', text: '能說明誰相信誰、誰簽發憑證' },
+  { icon: 'nodes', title: '維運與影響範圍', text: '能說明服務停止時會影響什麼' },
 ];
 const hosts = [[300, 70], [410, 70], [255, 165], [365, 165]];
 const devices = [60, 170];
@@ -34,7 +34,7 @@ const devices = [60, 170];
 
   <figure class="lab-evolution">
     <svg viewBox="0 5 730 290" role="img" aria-labelledby="lab-evolution-desc">
-      <desc id="lab-evolution-desc">系統規模的演進：從一台主機上的個人網站，擴充為由多台主機組成的公司私有雲，再連接遠端的設備。</desc>
+      <desc id="lab-evolution-desc">系統規模的演進：從一台主機上的個人網站，擴充為由多台主機組成的公司私有雲，再延伸到工廠的邊緣裝置。</desc>
       <!-- 個人網站 -->
       <rect class="e-node" x="30" y="100" width="105" height="100" rx="8" />
       <rect class="e-line" x="48" y="117" width="70" height="48" rx="4" fill="none" />
@@ -77,7 +77,7 @@ const devices = [60, 170];
   )}
 
   <section class="lab-abilities" aria-labelledby="lab-abilities-title">
-    <h2 id="lab-abilities-title">你將逐步建立的能力</h2>
+    <h2 id="lab-abilities-title">最後，你應該能自己解釋</h2>
     <ul>
       {abilities.map((a) => (
         <li>

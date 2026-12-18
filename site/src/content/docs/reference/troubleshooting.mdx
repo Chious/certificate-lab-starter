@@ -4,7 +4,7 @@ description: 從外往內、一次只檢查一件事。常見原因、排查順�
 ---
 import { Aside } from '@astrojs/starlight/components';
 
-<div class="lab-scenario-meta"><span><strong>遇到問題時</strong></span><span>任何情境都用得到；[情境 04](/learn/04-scale-out/)、[情境 06](/learn/06-delivery/) 特別常見</span></div>
+<div class="lab-scenario-meta"><span><strong>遇到問題時</strong></span><span>任何情境都用得到；[情境 04](/learn/04-edge-devices/) 到 [情境 06](/learn/06-delivery/) 特別常見</span></div>
 
 週一早上，同事傳來一張截圖：「ERP 打不開，瀏覽器說連線不安全。」上週五還好好的，週末也沒有人改過設定。
 
@@ -52,7 +52,7 @@ openssl s_client -connect HOST:443 -servername HOST </dev/null 2>/dev/null \
   | openssl x509 -noout -checkend $((14*24*3600)) && echo "OK" || echo "WARN：14 天內到期"
 ```
 
-對每台主機定時執行、在到期前告警，就是[情境 04](/learn/04-scale-out/) 的憑證盤點。
+對每台主機定時執行、在到期前告警，就是[情境 05](/learn/05-factory/) 憑證總覽的核心。
 </Aside>
 
 ## 錯誤訊息對照
@@ -97,8 +97,8 @@ openssl s_client -connect HOST:443 -servername HOST </dev/null 2>/dev/null \
 
 | 缺少的能力 | 能預防什麼 | 相關情境 |
 | --- | --- | --- |
-| 到期監控與告警 | 憑證過期 | 04 |
-| 自動換發 + 自動部署 + 重新載入 | 過期、檔案換了沒生效 | 04 |
+| 到期監控與告警 | 憑證過期 | 05、06 |
+| 自動換發 + 自動部署 + 重新載入 | 過期、檔案換了沒生效 | 02–04 |
 | 信任派發（群組原則、MDM、映像檔） | 新電腦不信任 Root、CA 換代 | 03、06 |
 | 撤銷（CRL / OCSP / 短效憑證） | 遺失設備仍能連線 | 05 |
 | 簽發政策（允許的名稱清單、Name Constraints） | 簽出不該簽的名稱 | 06 |

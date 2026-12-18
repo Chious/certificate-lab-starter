@@ -34,6 +34,9 @@ export default defineConfig({
     '/reference/manuals/03-private-acme': '/reference/renewal/',
     '/reference/manuals/04-mtls': '/reference/device-identity/',
     '/reference/manuals/05-gcp-public': '/reference/renewal/',
+    // 情境 04–06 重新劃分：04 改為第一台邊緣裝置，05 改為整座工廠。
+    '/learn/04-scale-out': '/learn/04-edge-devices/',
+    '/learn/05-edge-devices': '/learn/05-factory/',
   },
   integrations: [
     // mermaid 必須放在 starlight 之前，``` mermaid 區塊才會被轉成圖表。
@@ -48,12 +51,12 @@ export default defineConfig({
       sidebar: [
         { label: '學習專案', items: [
           { label: '學習地圖', slug: 'learn' },
-          { label: '01 · 部署自己的部落格', slug: 'learn/01-public-blog' },
-          { label: '02 · 一台主機的多個服務', slug: 'learn/02-multi-service' },
+          { label: '01 · 部署自己的網站', slug: 'learn/01-public-blog' },
+          { label: '02 · 一台主機提供多個服務', slug: 'learn/02-multi-service' },
           { label: '03 · 建立公司私有雲', slug: 'learn/03-private-cloud' },
-          { label: '04 · 管理 20 台主機', slug: 'learn/04-scale-out' },
-          { label: '05 · 建立你的第一座虛擬工廠', slug: 'learn/05-edge-devices' },
-          { label: '06 · 私有雲交付及維運', slug: 'learn/06-delivery' },
+          { label: '04 · 將私有雲延伸到邊緣裝置', slug: 'learn/04-edge-devices' },
+          { label: '05 · 管理整座工廠', slug: 'learn/05-factory' },
+          { label: '06 · 交付與維運', slug: 'learn/06-delivery' },
         ] },
         { label: '我的實作紀錄', items: [
           { label: '架構演進', slug: 'journal/evolution' },

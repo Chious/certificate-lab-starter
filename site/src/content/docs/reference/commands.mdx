@@ -100,9 +100,9 @@ dig +short HOST        # 名稱解析到哪個 IP
 | Intermediate CA | 被 Root 授權、負責日常簽發 | 03 | [私有 CA](/reference/private-ca/) |
 | CSR | 申請書：公鑰 + 申請的名稱，不含私鑰 | 03 | [私有 CA](/reference/private-ca/) |
 | Fullchain | 網站憑證 + 中繼，通常不含 Root | 03 | [私有 CA](/reference/private-ca/) |
-| Fingerprint | 整張憑證的雜湊，用來判斷「是不是同一張」 | 04 | [信任](/reference/trust/) |
-| ACME | 主機自動向 CA 申請與換發憑證的規則 | 01、04 | [換發](/reference/renewal/) |
-| HTTP-01 / DNS-01 | CA 確認你管理網域的兩種方式 | 01、04 | [換發](/reference/renewal/) |
+| Fingerprint | 整張憑證的雜湊，用來判斷「是不是同一張」 | 03、04 | [信任](/reference/trust/) |
+| ACME | 主機自動向 CA 申請與換發憑證的規則 | 02–04 | [換發](/reference/renewal/) |
+| HTTP-01 / DNS-01 | CA 確認你管理網域的兩種方式 | 02–04 | [換發](/reference/renewal/) |
 | mTLS | 伺服器也驗證客戶端的憑證 | 05 | [設備身分](/reference/device-identity/) |
 | EKU | 憑證用途：`serverAuth` 網站、`clientAuth` 客戶端 | 05 | [設備身分](/reference/device-identity/) |
 | PKCS#12 / P12 | 加密打包私鑰與憑證鏈的單一檔案 | 05 | [設備身分](/reference/device-identity/) |

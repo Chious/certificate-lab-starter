@@ -4,12 +4,12 @@ import { scenarios } from '../data/scenarios';
 ---
 <lab-roadmap class="lab-panel" style="display:block">
   <div class="lab-kicker">我的進度</div>
-  <div class="lab-heading" aria-live="polite" data-progress>0 / {scenarios.length} 個情境已解決</div>
+  <div class="lab-heading" aria-live="polite" data-progress>0 / {scenarios.length} 個情境已完成</div>
   <progress value="0" max={scenarios.length} aria-label="學習進度"></progress>
-  <p class="lab-muted">達成情境的驗收條件後自行勾選。進度只存在這個瀏覽器，真正的成果在你的 Git Repository。</p>
+  <p class="lab-muted">達成情境的最低完成條件後自行勾選。進度只存在這個瀏覽器，真正的成果在你的 Git Repository。</p>
   {scenarios.map((s) => (
     <div class="lab-roadmap-row">
-      <input type="checkbox" data-chapter={s.slug} aria-label={`已解決：${s.title}`} />
+      <input type="checkbox" data-chapter={s.slug} aria-label={`已完成：${s.title}`} />
       <div><a href={`/learn/${s.slug}/`}>{s.no} · {s.title}</a><div class="lab-muted">{s.scale} · {s.problem}</div></div>
     </div>
   ))}
@@ -26,7 +26,7 @@ import { scenarios } from '../data/scenarios';
       const update = () => {
         const selected = boxes.filter((x) => x.checked).map((x) => x.dataset.chapter);
         this.querySelector('progress')!.value = selected.length;
-        this.querySelector('[data-progress]')!.textContent = `${selected.length} / ${boxes.length} 個情境已解決`;
+        this.querySelector('[data-progress]')!.textContent = `${selected.length} / ${boxes.length} 個情境已完成`;
         try { localStorage.setItem(key, JSON.stringify(selected)); } catch {}
       };
       boxes.forEach((b) => b.addEventListener('change', update));

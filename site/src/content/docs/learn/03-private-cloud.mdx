@@ -1,144 +1,122 @@
 ---
-title: 03 · 建立一家公司的私有雲
-description: 內部系統不能暴露到 Internet，員工仍需要用名稱、安全地存取。名稱、HTTPS、信任怎麼一路長出來？
+title: 03 · 建立公司私有雲
+description: 沿用原本的 Proxy，讓不對外公開的公司服務也能使用可信任、可自動換發的憑證。
 ---
 import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
 import Incident from '../../../components/Incident.astro';
 
-<div class="lab-scenario-meta"><span><strong>規模</strong> 多台 VM · 內部網路</span><span><strong>研究方向</strong> Private DNS、私有 CA、信任派發、網路隔離</span></div>
-
-這是整個學習專案的主線。後面三個情境都建立在這裡的成果上。
+<div class="lab-scenario-meta"><span><strong>規模</strong> 一台 VM · 多個內部服務</span><span><strong>承接</strong> 02 的共同入口與自動發證</span><span><strong>任務</strong> 讓公司自己管理內部網站的憑證</span></div>
 
 ## 背景
 
-你加入一家小公司，負責內部系統。公司有以下四台主機，都在同一個內部網路，沒有公開 IP：
+你已經知道如何透過不同的子網域存取同一台主機上的服務，也觀察過 Traefik 如何向 Let's Encrypt 取得憑證。
 
-| 主機 | IP | 服務 | 使用者 |
-| --- | --- | --- | --- |
-| vm-gw | 10.0.0.10 | （目前空著） | — |
-| vm-erp | 10.0.0.21 | ERP（Web） | 全體員工 |
-| vm-ops | 10.0.0.22 | 監控 Dashboard | IT |
-| vm-docs | 10.0.0.23 | 文件網站、內部 API | 全體員工、其他服務 |
+現在公司希望用類似的架構提供 ERP、監控與內部文件。這些服務只供員工存取，不希望直接暴露在 Internet 上，但薪資、客戶資料與內部帳號仍需要受到 HTTPS 保護。
 
-這是模擬的業務環境。你可以用 GCP VPC、家中的 VM 或一個 Docker 網路來建立它；IP、服務內容與主機數量都可以調整，服務用靜態頁或 `whoami` 類的容器代替即可，不需要真的開發 ERP。
+| 服務 | 內部名稱（示意） | 使用者 |
+| --- | --- | --- |
+| ERP | `erp.corp.internal` | 全體員工 |
+| OPS（監控） | `ops.corp.internal` | IT |
+| Docs（文件） | `docs.corp.internal` | 全體員工 |
 
 ```mermaid
 flowchart LR
-  subgraph CORP["公司內部網路 10.0.0.0/24（沒有公開 IP）"]
-    E["員工電腦"]
-    GW["vm-gw"]
-    ERP["vm-erp"]
-    OPS["vm-ops"]
-    DOCS["vm-docs"]
+  E["員工電腦"] -- "內網連線" --> T
+  subgraph VM["公司的 VM"]
+    T["Traefik"] --> ERP["ERP"]
+    T --> OPS["OPS"]
+    T --> DOCS["Docs"]
+    T -. "申請憑證" .-> CA["公司自己的 CA"]
   end
-  E --> ERP
-  E --> OPS
-  E --> DOCS
 ```
-<p class="lab-figcap">起點：員工直接用 IP 連各台主機，全部是 HTTP。vm-gw 要不要用、怎麼用，由你決定。</p>
 
-## 事件會隨著業務一個一個出現
+**這一章的任務：** 沿用原本的路由概念，為至少一個內部服務取得由公司自己簽發的可信任憑證，並親眼觀察它如何換發。使用 Docker 網路、whoami 或內部 VM 模擬即可，不用真的架一套公司的應用系統。
 
-不需要一次解決全部。照順序處理，每解決一個，就在[架構演進](/journal/evolution/)留一張「現在長什麼樣子」的圖。
+## 任務 A：內部網站的憑證從哪裡來？
 
-| 事件 | 需要解決的問題 | 自主研究方向 |
-| --- | --- | --- |
-| 員工記不住 IP | 如何透過名稱存取服務？ | Private DNS |
-| 內部網站傳輸薪資與客戶資料 | 如何建立 HTTPS？ | TLS、私有或公有 CA |
-| 每個網站都跳出警告，員工開始習慣按「繼續前往」 | 如何讓員工統一信任內部服務？ | Root CA、Trust Store |
-| 內部 API 被其他服務呼叫，curl 一直失敗 | 伺服器端程式怎麼信任內部憑證？ | 系統與語言 runtime 的 Trust Store |
-| 私有雲與外網中斷 | 哪些服務仍能正常運作？ | 離線維運、內部 CA |
+<Incident title="ERP 開始存放薪資資料，內部傳輸也需要保護" url="http://erp.corp.internal">
 
-<Incident title="員工記不住 IP，有人把 10.0.0.21 寫在便利貼上">
-
-你希望員工打 `erp.<公司網域>` 就能連到 ERP，而且之後換主機時，員工不必知道。
+你想替 ERP 申請憑證，卻發現 Let's Encrypt 不會替這種內部名稱簽發。服務也沒有提供公開的網路入口。
 
 </Incident>
 
-- 內部名稱要用什麼網域？用一個不屬於你的網域會發生什麼事？`.test`、`.internal`、自己網域的子網域（`corp.example.com`）各適合什麼情況？
-- DNS 伺服器跑在哪台？員工電腦怎麼知道要問它？它掛了會怎樣？
-- 同一個名稱，在公司內外解析到不同位址（split-horizon）是什麼意思？你需要嗎？
-
-<Incident title="ERP 開始存放薪資資料，稽核要求內部傳輸也要加密" url="http://erp.corp.example.com">
-
-主管問：「我們是內網，為什麼還需要 HTTPS？」你需要能回答，然後把它做出來。
-
-</Incident>
-
-這裡**不要直接假定私有雲一定要自己建立 CA**。至少比較兩條路：
+先理解兩種常見選擇，再決定這次的 Lab 要採用哪種做法。
 
 <CardGrid>
-  <Card title="公開網域 + DNS-01">
-    公司擁有公開註冊的網域，用 DNS-01 驗證向公有 CA 申請憑證，再搭配內部 DNS 解析到內網 IP。員工電腦不必額外安裝任何東西。代價：需要 DNS 供應商的 API 權限、內部主機名稱會出現在公開的 Certificate Transparency 紀錄、離線環境無法換發。
+  <Card title="繼續使用公開 CA">
+    使用公司擁有的公開網域，讓內部 DNS 將名稱指向內部位址，並透過 DNS 紀錄證明控制權。客戶端通常不用另外安裝根憑證，但申請與換發需要外部服務，網站名稱也可能出現在公開的憑證透明度紀錄。
   </Card>
-  <Card title="自己的私有 CA">
-    名稱、期限、用途都由你決定，可以完全離線運作。代價：每一台客戶端（瀏覽器、OS、Java、Python、容器映像）都要信任你的根憑證，而且根私鑰的保管變成你的責任。
+  <Card title="由公司自行簽發">
+    在內網建立自己的簽發服務，例如 step-ca，讓公司控制內部名稱與憑證期限。只要廠內網路可達，就能在不依賴公開 CA 的情況下簽發；客戶端的信任配置及私鑰管理則由公司負責。
   </Card>
 </CardGrid>
 
-<Incident title="新來的同事說：每台電腦都要匯入憑證，好麻煩">
+本章要探索第二條路，但不必因此更換 Traefik。上一章的角色分工並沒有改變：由 Traefik 作為 ACME Client 提出申請；只是這次改成向自己的 step-ca 取得憑證。
 
-你選了私有 CA 之後，第一週就收到這個抱怨。有人乾脆把每個網站自己的憑證匯入信任清單。
+研究時，可以在 Traefik 的憑證申請設定中找出 CA 的網址（`caServer`），並觀察它如何改變申請對象。再查看 step-ca 的 ACME 設定，確認 CA 用什麼方式驗證申請的名稱。
+
+## 任務 B：讓瀏覽器接受自己簽發的憑證
+
+<Incident title="憑證已經拿到了，瀏覽器還是顯示警告">
+
+你打開 ERP 的網址，憑證名稱看起來正確，卻不能像原本使用 Let's Encrypt 的網站一樣直接進入。
 
 </Incident>
 
-- 為什麼該讓客戶端信任「根憑證」，而不是每個網站各自的憑證？
-- 根 CA 和簽發用的中繼 CA 為什麼要分開？根私鑰平常放在哪裡？
-- Linux、Windows、macOS、Firefox、Docker 容器、Node / Python / Java 程式，各自的 trust store 在哪裡？哪些會互相共用？
-- 怎麼派發？手動、開機腳本、組態管理工具、還是 AD 群組原則？
+自己的 CA 尚未受到客戶端信任。你需要讓瀏覽器知道「這家簽發機構是可信任的」，而不是說服使用者每次看到警告都按下繼續。
 
-## 最終架構由你決定
+這裡其實有兩段獨立的信任關係：Traefik 申請憑證時要能驗證 step-ca 的身分；員工瀏覽內部網站時，要能驗證 Traefik 提供的憑證。兩邊都需要正確的信任來源。
 
-以下三種方案不需要全部實作，也可以混合。當你能說清楚**為什麼選其中一種**，才算真正理解工具的價值。
+先從 `curl --cacert` 使用測試根憑證進行驗證，不必立即更改整台電腦的信任清單。再依自己的測試環境決定是否讓瀏覽器也信任它。
 
-<CardGrid>
-  <Card title="A. 集中管理所有服務入口">
-    所有 HTTPS 在 vm-gw 終止，內部服務維持 HTTP。思考：vm-gw 是單點故障嗎？gw 到後端那一段在內網裡真的安全嗎？
-  </Card>
-  <Card title="B. 每台主機管理自己的憑證">
-    各服務自己提供 HTTPS。思考：私鑰分散在幾台機器？每次換發要登入幾台？
-  </Card>
-  <Card title="C. 統一簽發，各主機自行換發">
-    一個共同的簽發服務，各主機自己申請與更新。思考：簽發服務掛了會怎樣？誰有權限申請哪個名稱？
-  </Card>
-</CardGrid>
+不了解 Root CA、Intermediate CA 與網站憑證有什麼關係，可以先讀[公司如何自己簽發憑證？](/reference/private-ca/)與[瀏覽器為什麼相信一個網站？](/reference/trust/)。
 
-## 用得到的片段
-
-```bash
-# 指定 DNS 伺服器查詢內部名稱
-dig @10.0.0.10 erp.corp.example.com +short
-
-# 用指定的根憑證驗證一條憑證鏈（不碰系統 trust store）
-openssl verify -CAfile root.crt -untrusted intermediate.crt server.crt
-
-# 用指定的根憑證連線，名稱檢查照常進行
-curl --cacert root.crt https://erp.corp.example.com/
-
-# Debian / Ubuntu 把根憑證加入系統 trust store 的位置與指令
-sudo cp root.crt /usr/local/share/ca-certificates/corp-root.crt && sudo update-ca-certificates
-```
-
-<Aside type="danger" title="安全邊界">
-練習時請建立**全新的**測試根 CA，不要匯入公司真實 CA 的私鑰，也不要把測試根憑證安裝到公司配發的電腦。
+<Aside type="danger" title="實驗的安全邊界">
+建立全新的測試 CA，不要將測試根憑證安裝到公司配發的電腦，也不要使用公司真實的 CA 私鑰。私鑰不應提交到 Git 或分享給測試客戶端。
 </Aside>
 
-## 參考資料
+## 任務 C：憑證會到期，誰來換發？
 
-**站內：**[為什麼公司的內部網站需要另外安裝憑證？](/reference/private-ca/) · [瀏覽器為什麼相信一個網站？](/reference/trust/) · [常見錯誤與排查](/reference/troubleshooting/)
+自己簽發的憑證也不是永久有效的。假設公司決定簽發 90 天的網站憑證，誰會發現它快到期？誰要向 CA 申請下一張？換發後，使用者怎麼知道目前已經拿到新憑證？
 
-**外部：**
+先打開 Traefik Dashboard 的 Certificates 頁面，找出 ERP、OPS、Docs 的名稱、簽發者及到期時間。
 
-- [Let's Encrypt：Challenge Types](https://letsencrypt.org/docs/challenge-types/)（DNS-01）
-- [Smallstep Tutorials](https://smallstep.com/docs/tutorials/)
-- [Smallstep：Run step-ca in Docker](https://smallstep.com/docs/tutorials/docker-tls-certificate-authority/)
-- [crt.sh：Certificate Transparency 查詢](https://crt.sh/)
+再分別查看兩邊的設定：step-ca 決定實際簽發的憑證效期；Traefik 依其換發設定決定何時嘗試申請新憑證。這兩者不是同一件事。為了觀察，可以暫時選擇工具版本支援的短效期，不必等待數十天。
 
-## 驗收條件
+換發前後各觀察一次線上憑證的序號與到期日，確認實際提供給使用者的是新憑證，而不只是看到成功日誌。記下這次設定的效期與觀察結果即可，不需要產生長時間的流量測試報告。
 
-- [ ] 員工電腦用名稱存取每個內部服務；更換某服務的主機時，員工不需要知道。
-- [ ] 所有內部網站以 HTTPS 提供，員工瀏覽器不出現警告，而且**沒有人按過「繼續前往」**。
-- [ ] 一台全新的員工電腦，照你的文件或腳本，在 10 分鐘內信任所有內部服務。
-- [ ] 至少一個服務對服務的呼叫（例如監控探測 API）使用 HTTPS 並且完整驗證。
-- [ ] 外部網路無法連到任何內部服務，而且你能用指令證明。
-- [ ] 寫下 A / B / C（或你自己的方案）的選擇理由，以及「公開網域 + DNS-01」與私有 CA 的比較結論。
+## 怎麼觀察？
+
+| 想確認的事 | 工具 |
+| --- | --- |
+| 哪個網站由哪個 Router 與憑證處理 | Traefik Dashboard |
+| 憑證簽給誰、由誰簽發、什麼時候到期 | 瀏覽器憑證資訊 |
+| Traefik 如何提出請求、CA 如何回應 | 兩個服務的 Logs |
+| 換發後端點是否真的提供新憑證 | OpenSSL |
+
+```bash
+# 以根憑證正常驗證指定的內部網站
+curl -v --cacert root_ca.crt --resolve erp.corp.internal:443:VM_IP https://erp.corp.internal/
+
+# 換發前後各觀察一次實際提供的憑證
+openssl s_client -connect VM_IP:443 -servername erp.corp.internal </dev/null 2>/dev/null \
+  | openssl x509 -noout -issuer -dates -serial -fingerprint -sha256
+```
+
+若 Lab 將 HTTPS 映射到其他 port（例如 9443），請同時替換網址、連線及解析設定中的 port。OpenSSL 在此用於觀察憑證；是否受信任及名稱相符，以前面的完整驗證結果確認。
+
+## 卡住時再研究
+
+- step-ca 為什麼接受這次申請？從 [ACME Basics](https://smallstep.com/docs/step-ca/acme-basics/) 開始，再到 [DeepWiki：step-ca](https://deepwiki.com/smallstep/certificates) 或 [GitHub](https://github.com/smallstep/certificates) 追蹤 Provisioner 和發證流程。
+- Traefik 何時重新申請憑證？查閱 [Traefik ACME 文件](https://doc.traefik.io/traefik/https/acme/) 與 [DeepWiki：Traefik](https://deepwiki.com/traefik/traefik)，找出實際版本的效期與換發設定。
+- 如何啟動測試 CA？參考 [Smallstep：Run step-ca in Docker](https://smallstep.com/docs/tutorials/docker-tls-certificate-authority/)。
+- 公開 CA 的效期規範是否也適用於自己管理的私有 CA？可把 CA/Browser Forum、瀏覽器的根憑證政策及 Smallstep 官方文件加入 NotebookLM，比較適用範圍，而不是直接套用某個天數。
+- Private DNS、根憑證大量派發與限制設備只能申請自己的名稱，可留作延伸研究。[憑證到期了怎麼辦？](/reference/renewal/) 也可作為後續閱讀。
+
+## 最後留下什麼？
+
+- [ ] 至少一個內部服務使用自己 CA 的憑證，且瀏覽器或 `curl --cacert` 能正常驗證，不略過警告。
+- [ ] 保留一次換發前後的序號或指紋與到期日期，說明效期由誰決定、誰提出換發。
+- [ ] 更新架構圖，標出使用者的連線、Traefik 與 CA 之間的申請，以及信任來源。
+
+接下來不必重建 CA。想像將 HUD 從同一台 VM 移到工廠的一台獨立設備：原本在同一台主機裡的憑證申請，現在要穿過真正的網路。這就是下一章。
