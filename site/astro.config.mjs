@@ -34,7 +34,7 @@ export default defineConfig({
     '/reference/manuals/03-private-acme': '/reference/renewal/',
     '/reference/manuals/04-mtls': '/reference/device-identity/',
     '/reference/manuals/05-gcp-public': '/reference/renewal/',
-    // 情境 04–06 重新劃分：04 改為第一台邊緣裝置，05 改為整座工廠。
+    // 情境 04–06 重新劃分：04 改為第一台邊緣裝置，05 改為整座智慧農場（網址維持 05-factory）。
     '/learn/04-scale-out': '/learn/04-edge-devices/',
     '/learn/05-edge-devices': '/learn/05-factory/',
   },
@@ -55,7 +55,7 @@ export default defineConfig({
           { label: '02 · 一台主機提供多個服務', slug: 'learn/02-multi-service' },
           { label: '03 · 建立公司私有雲', slug: 'learn/03-private-cloud' },
           { label: '04 · 將私有雲延伸到邊緣裝置', slug: 'learn/04-edge-devices' },
-          { label: '05 · 管理整座工廠', slug: 'learn/05-factory' },
+          { label: '05 · 管理整座智慧農場', slug: 'learn/05-factory' },
           { label: '06 · 交付與維運', slug: 'learn/06-delivery' },
         ] },
         { label: '我的實作紀錄', items: [

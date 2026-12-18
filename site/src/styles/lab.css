@@ -74,9 +74,6 @@
 .lab-incident-body > :first-child { margin-top:0; }
 .lab-urlbar { display:flex; gap:.6rem; align-items:center; font-family:var(--sl-font-mono); font-size:.85rem; border:1px solid var(--sl-color-gray-5); border-radius:999px; padding:.35rem .8rem; background:var(--sl-color-bg); margin:.2rem 0 .8rem; overflow-wrap:anywhere; }
 .lab-urlbar-badge { color:#d35b49; font-weight:700; white-space:nowrap; }
-.lab-panel .lab-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.6rem; margin:.6rem 0 1rem; }
-.lab-panel .lab-stats > div { border:1px solid var(--sl-color-gray-5); border-radius:8px; padding:.6rem .8rem; display:flex; flex-direction:column; }
-.lab-panel .lab-stats strong { font-size:1.6rem; font-variant-numeric:tabular-nums; }
 .lab-panel table.lab-inventory { width:100%; display:table; margin:0; font-size:.88rem; }
 .lab-pill { font-size:.75rem; font-weight:700; padding:.1rem .5rem; border-radius:999px; border:1px solid currentColor; white-space:nowrap; }
 .lab-pill[data-state=ok] { color:var(--sl-color-accent-high); }
@@ -94,7 +91,6 @@
 /* 驗收清單：只顯示核取方塊，不再同時顯示項目符號。 */
 .sl-markdown-content ul.contains-task-list { list-style:none; padding-inline-start:.2rem; }
 .sl-markdown-content li.task-list-item input[type=checkbox] { margin-inline-end:.45rem; accent-color:var(--sl-color-accent); }
-.lab-panel .lab-stats > div { margin:0; }
 .lab-incident .lab-heading:last-child { margin-bottom:0; }
 .lab-pill[data-state=off] { color:var(--sl-color-gray-3); }
 /* 技術參考：瀏覽器警告示意 */
